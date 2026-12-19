@@ -1,7 +1,9 @@
 import WorkerClass from './worker?worker'
 import type { Request, Imported } from '../storage/import'
-import type { Workspace } from '../storage/db'
+import { store, type Workspace } from '../storage/db'
 import type { Graph, Source, Unit } from './model'
+export const cacheBudget = () =>
+  Math.min(1024, Math.max(8, Number(localStorage.getItem('budget')) || 128)) * 1048576
 type Progress = (percent: number, stage: string, path: string) => void
 const pool = new Map<number, { worker: Worker; timer: number }>()
 export function job<T>(
@@ -95,7 +97,21 @@ export async function analyze(
   )
   const units = parsed.flatMap((p) => p.units).sort((a, b) => a.path.localeCompare(b.path))
   progress(85, 'Abhängigkeiten und Qualität prüfen', '')
-  const graph = await job<Graph>({ type: 'link', units, sources }, signal)
+  const graph = await job<Graph>(
+    {
+      type: 'link',
+      units,
+      sources,
+      project: data.name,
+      semantic: data.profile === 'semantic',
+      budget: cacheBudget() / 4,
+    },
+    signal,
+    undefined,
+    data.profile === 'semantic' ? undefined : 8,
+  )
+  signal.throwIfAborted()
+  void store.prune(cacheBudget()).catch(() => {})
   progress(100, 'Karte aufbauen', '')
   const date = Date.now()
   return {

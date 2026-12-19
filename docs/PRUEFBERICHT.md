@@ -1,65 +1,71 @@
-# Prüfbericht für Code Atlas 1.0.0
+# Prüfbericht für Code Atlas 1.1.0
+
+**Releaseprüfung vom 19. Dezember 2026.** Die automatischen Prüfungen erfolgten unter Linux x86-64 mit Node.js 24.24.0, Python 3.12.16, Playwright 1.62.0, Chromium 141.0.7390.0 und WebKit 26.5. Die beiden verglichenen Produktionsstände sind Code Atlas 1.0.0 aus dem Originalarchiv und der mitgelieferte Build 1.1.0. Das Programm wurde aus dem vorhandenen Quellstand weiterentwickelt.
 
 ## Ergebnis
 
-Die Prüfung vom 19. Dezember 2026 lief in einer Linux-x86-64-Umgebung mit Node.js 24.24.0, Python 3.12 und Playwright 1.62.0. Für die Browserläufe diente der fertig gebaute Ordner `dist` auf einer Loopback-Adresse. Die Browser waren Chromium 141.0.7390.0 und WebKit 26.5 im Headless-Modus.
+| Prüfung | Umfang | Ergebnis |
+| --- | --- | --- |
+| Saubere Installation | `npm ci` aus dem aktualisierten Lockfile, 155 installierte Pakete | Bestanden |
+| Produktionsbuild | Strict-TypeScript, Vite 8.2.2, Lizenztexte und Offline-Manifest | Bestanden |
+| Bestehende Vitest-Prüfungen | 30 Tests in `analysis.test.ts` | 30 bestanden |
+| Regressionen | 11 Tests in `regression.test.ts` | Auf 1.0.0 alle elf reproduziert, auf 1.1.0 alle elf bestanden |
+| Weitere neue Analysen | 24 Tests in `intelligence.test.ts` | 24 bestanden |
+| Playwright | Produktionsbuild, Touch, Offline, Werkzeuge, Suche, Vergleiche, Exporte | Getestete Abläufe in Chromium und WebKit bestanden |
+| Lokales Git | Branch, Tag und Commit eines erzeugten Git-Projekts, unveränderte lokale Änderungen | Bestanden |
+| Eigenanalyse | Import von `src` und Validierung des exportierten Modells in Chromium | Bestanden |
+| Archivprüfung | Entpacken, Integrität, Version, lokale Dokumentverweise, Serverstart, Offline-Neustart | In Chromium und WebKit bestanden |
+| Benchmarks | Acht Fälle, je drei Läufe pro Version | Abgeschlossen, gemischte Leistungsentwicklung |
 
-| Prüfung | Beobachtung |
+Die 65 Vitest-Tests zählen ausschließlich die drei TypeScript-Testdateien. Browser-, Git-, Archiv- und Benchmarkläufe sind separat erfasst. Die [Testausgabe](evidence/tests-1.1.txt) enthält die einzelnen Vitest-Namen und die bestätigten Browserabläufe. Lokale temporäre Pfade wurden vereinheitlicht. Die [ursprünglichen Fehlermeldungen](evidence/regression-1.0.txt) und die [Archivprüfung](evidence/archive.txt) liegen separat bei.
+
+## Vorher und nachher
+
+Die neuen Regressionen wurden vor den Reparaturen gegen den Ausgangsstand ausgeführt. Sie prüfen beobachtbare Folgen. Bei Beziehungen werden je nach Fall auch Richtung, Ziel, Zuordnungssicherheit oder Zeilennummern geprüft.
+
+| Ursprünglicher Befund | Abnahme in 1.1.0 |
 | --- | --- |
-| Neuinstallation aus `package-lock.json` | Erfolgreich mit `npm ci --offline` aus dem vorbereiteten lokalen npm-Cache |
-| TypeScript und Formatierung | Strict-Modus einschließlich Prüfung ungenutzter Variablen und Parameter, Prettier-Prüfung bestanden |
-| Vitest | 30 von 30 Fällen bestanden |
-| Produktionsbuild | Vite, Lizenztexte und Cache-Liste erstellt |
-| Chromium Desktop | 10 Analyseansichten, Inspektor, Impact, Kontextmenü, Projektbaum, Filter, Layouts, Suche, Befehlspalette, Theme und Monaco geprüft |
-| Exporte | SVG und GraphML als XML geparst, PDF- und PNG-Kennung geprüft, JSON eingelesen, Mermaid, Markdown und CSV heruntergeladen |
-| Versionen | Basis-ZIP geladen und entfernte Datei aus der Vergleichskarte im ursprünglichen Quellstand geöffnet |
-| Lokaler Git-Helfer | Tag, Branch und Commit-ID auf ein temporäres Git-Repository angewendet. Überprüft, dass lokale Änderungen erhalten blieben. |
-| Offlinebetrieb | Nach aktivem Service Worker Browserkontext offline gesetzt. Neuladen, Wiederherstellung, Monaco, Vergleich, Python-WASM, Suche und PDF-Export funktionierten. |
-| Aktualisierung | Python-Datei offline ersetzt, inkrementelle Verarbeitung erfasst, Unterschied zur Basis angezeigt |
-| GitHub | Import mit kontrollierten Antworten für öffentliche Commit-, Baum- und Rohdatei-Abfragen geprüft |
-| Modellintegration | Lokale Testantwort über eine abgefangene HTTP-Anfrage. Zustimmung vor dem Senden, einmalige Verwendung und fehlender Quelltextblock geprüft. Kein produktiver Modellaufruf. |
-| Eigener Quellordner | 26 Dateien, 4.591 Elemente, 10.566 Beziehungen. Keine Parserfehler. Import von `App.tsx` und JSX-Bezug zum Inspektor nachgewiesen. |
-| Touch-Bedienung | In Chromium und WebKit jeweils 1.024 × 768, 820 × 1.180, 390 × 844 und 320 × 660. Auswahl, Inspektor, Ansichtswechsel, Zoomschaltfläche, Filter, Importdialog und Dokumentbreite geprüft. |
+| Exakter Alias konnte beim Zugriff auf `length` abbrechen | Import, gebundener Funktionsaufruf und Position stimmen |
+| Verschachtelte Konfigurationen und alternative Pfade wurden übergangen | `extends`, Wildcard-Fallback und reines `baseUrl` führen zur lokalen Datei |
+| Fehlender lokaler Alias erschien als gesichertes Paket | Ziel bleibt offen |
+| Workspace, private Paket-Imports oder Vite-Ziel fehlten | Test bindet die vorhandenen Projektdateien |
+| Ausgeschlossene 17-MiB-JavaScript-Datei blockierte ZIP | Import der relevanten Quelle erfolgreich |
+| Gleichnamige Endpunkte in zwei Anwendungen verschmolzen | Getrennte Endpunkte und zugehörige Verbraucher |
+| HTML-Modulskripte teilten unbeabsichtigt Bindungen | Sichtbarkeit bleibt getrennt, Verweis aus dem zweiten Modul offen |
+| `var` wurde außerhalb eines Blocks nicht gefunden | `var` bleibt in der Funktion erreichbar, `let` bleibt lokal |
+| Alias und geerbte Methode wurden nicht zugeordnet | Ziele des Testfalls korrekt gebunden |
+| Eine zusätzliche Klasse veränderte Methoden-IDs | Bestehende gleichnamige Methoden behalten ihre IDs |
+| Nur 90 von 360 Knoten waren in der Projektion vertreten | Alle 360 unmittelbar oder in aufklappbaren Gruppen enthalten |
 
-Die Browserprüfungen kontrollieren unerwartete Konsolen- und Seitenfehler. Die Tests ersetzen keine vollständige Prüfung aller Browserkonfigurationen. WebKit auf Linux ist kein physisches iPad. Die tatsächliche Installation auf dem Home-Bildschirm, a-Shell, Windows-Dateidialoge, mehrstündige Nutzung, Live-GitHub-Ratenlimits, CORS eines realen Modellservers und alle Mehrfingergesten sind nicht praktisch abgedeckt.
+Zusätzliche Fälle prüfen unter anderem gleichnamige Router, Host und Parameter, statische gegenüber Instanzmethoden, CommonJS-Exports, TypeScript-Methoden über Modulgrenzen, Closures, Positionsangaben, Kontrollfluss, Datenbezüge, SFC-Parser, Unterbrechungen durch `finally`, Strukturwechsel, Regeln und Datentransfer. Bei einem dichten Graphen mit 50 Dateien ergeben die gruppenübergreifenden Bündel und die jeweils aufgeklappten internen Verbindungen zusammen wieder alle 1.225 Importe. Ein Test vergleicht den gezielt aktualisierten Graphen mit einer vollständigen Verknüpfung. Die LRU-Prüfung mit fake-indexeddb kontrolliert, dass die Cachebereinigung die gespeicherten Arbeitsstände erhält.
 
-Beim Build meldet Vite dynamische Codepfade und für Browser ausgelagerte Node-Module in der Tree-sitter-Laufzeit. Die eingebundenen WASM-Grammatiken werden als eigene statische Assets ausgeliefert. Der Browserlauf hat die Python-Grammatik auch offline geladen. Importierter Projekttext wird den Parsern als Zeichenkette übergeben. Er wird nicht als ausführbares Modul geladen.
+## Browserprüfung des Produktionsbuilds
 
-## Bekannte Sollbeziehungen
+- `tests/browser.py` prüft unter Chromium den Start, alle zehn Hauptansichten, Inspektor, Impact, Kontextmenü, Monaco-Sprung zur Zeile, Befehle, Layout, Filter, Vollbild, Themenwechsel und acht Exporte. Weitere Schritte betreffen ZIP-Import, Ausschlüsse, IndexedDB, Vergleich, Suche, Python-WASM und inkrementelle Aktualisierung. GitHub- und Modellantworten stammen aus kontrollierten Testantworten. Die Modellabfrage verlangt eine einmalige Freigabe und lässt den optionalen Quelltextblock im geprüften Fall aus.
+- `tests/webkit.py` und die Touch-Schritte der Chromium-Prüfung testen Ansichten von 1.024 mal 768, 820 mal 1.180, 390 mal 844 und 320 mal 660 CSS-Pixeln mit Touch-Eingaben.
+- `tests/gestures.py` bestätigt in beiden Engines, dass gemeinsam verschobene Knoten ihre relativen Positionen behalten und Layout und Arbeitsbereich nach dem Wechsel erhalten bleiben. Eine über das Chromium DevTools Protocol eingespeiste Zwei-Finger-Geste löste den semantischen Ebenenwechsel aus. Dieser Mehrfingertest wurde nur in Chromium durchgeführt.
+- `tests/upgrade.py` prüft in beiden Engines getrennte Tabkameras, Layouts, Split-Ansicht, Fixierung, Pfadbelege, Teilgraph, Abfragen, Kontrollfluss, Regelprüfung, Handoff, Versionshistorie, Importprotokoll, TypeScript-Profil, mehrere aktualisierte Dateien, Monaco-Vergleich sowie Downloads in JSON, Markdown und PDF. Die Suche zeigt 1.100 Treffer bis zur sechsten Seite. Nach Offline-Neuladen folgen der Import von 340 verknüpften Dateien, das Öffnen einer Gruppe, Rücknavigation und die unabhängige Analyse von Vue, Svelte und SCSS.
+- Im ersten Versuch verhinderte die Offline-Emulation von Playwright mit dem eingesetzten WPE-WebKit die Navigation auch bei aktivem Service Worker. Deshalb wurde für diesen Test der HTTP-Server einschließlich des Sockets vor dem Neuladen beendet. Dieser Lauf bestand. Im Chromium-Upgrade-Test war die Netzwerkemulation aktiv.
+- `tests/release_check.py` prüft die CRCs des ZIPs und die Vollständigkeit des Offline-Manifests mit 48 Produktionsressourcen. Der Test entpackt das Paket in einen temporären Ordner und startet den enthaltenen `start.py` auf einem freien Port. Nach vollständiger Aktivierung des Service Workers wird der Server beendet. Beide Browser zeigen nach dem Neuladen wieder die elf Knoten des Beispielprojekts und das Analysemenü.
 
-| Testprojekt | Konkreter Prüfpunkt |
-| --- | --- |
-| HTML mit 12.000 zusätzlichen Textzeilen | Definition von `submitOrder` auf Zeile 12.005, Inline-Klick, `send`, Request und CSS-Variable |
-| React mit TypeScript | Umbenannter Re-Export für Button, JSX-Props und Handler, korrekt verwendeter Typimport |
-| Next.js | `/api/users` zum GET-Handler in `app/api/users/route.ts`, Pfadalias zum Datenmodul, dynamischer Request bleibt offen |
-| Python | Relativer Import mit Alias, Vererbung, Methode und SQL-Tabellenzugriff |
-| Importzyklus | Drei Dateien in genau einer stark zusammenhängenden Komponente, Verbraucherdistanzen eins und zwei |
-| Beispielprojekt | Event `click` zu `submitOrder`, zwei Funktionsaufrufe, plausible POST-Route, Python-Handler, Tabellenzugriff auf `orders` |
-| Aktualisierung | Python-Quelltext mit Unicode und mehrzeiliger Änderung. Namen, Zeilenbereiche, Typen und Komplexität entsprechen einem vollständigen Neulauf. |
+### Selbstanalyse
 
-## Messwerte
+`tests/self_check.py` wählte den gesamten realen Quellordner der Version 1.1.0 im Browser. Der Lauf erfasste 50 Dateien, 8.492 Elemente und 22.303 Beziehungen. Die Anwendung meldete 1.224 ms für die Analyse und 272 ms für die Darstellung. Dies ist ein einzelner Funktionslauf. Der Test exportierte den Graphen als JSON, prüfte auf Fehlerbefunde und bestätigte die Verbindung von `main.tsx` zu `App.tsx` sowie eine exakt aufgelöste JSX-Verwendung von `Inspector`. Daraus folgt keine vollständige Prüfung aller 22.303 Beziehungen.
 
-Die folgende Tabelle enthält jeweils **einen** Lauf des ausgelieferten Builds. Sie dokumentiert reproduzierbare Testeingaben und Messmethoden. Die Werte hängen vom Gerät, Browserzustand und der Form des Graphen ab.
+Der Projektzustand, die importbezogenen Abläufe und der Lebenszyklus der Analyse liegen inzwischen in `useProject`. Tabellen- und Kartenansichten teilen sich Navigation und Tabverwaltung. Panels, Befehle und Dialoge sind eigene Module. `App.tsx` umfasst nach der Formatierung 961 Zeilen und bleibt die Kompositionsstelle.
 
-| Testfall | Dateien | Zeilen | Cache-Treffer | Import und Analyse | Darstellung | Knoten sichtbar | JS-Heap | Browser-RSS |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Kleine TS-Kette | 20 | 120 | 0 | 165 ms | 27 ms | 20 | 8,9 MiB | 509 MiB |
-| Mittlere TS-Kette | 400 | 2.400 | 0 | 574 ms | 37 ms | 20 | 7,9 MiB | 554 MiB |
-| Große TS-Kette | 2.000 | 12.000 | 0 | 1.914 ms | 82 ms | 90 | 15,9 MiB | 640 MiB |
-| Große TS-Kette, eine Datei geändert | 2.000 | 12.000 | 1.999 | 694 ms | 218 ms | 90 | 40,3 MiB | 656 MiB |
-| HTML mit 2.001 Funktionen | 1 | 14.005 | 0 | 364 ms | 34 ms | 18 | 45,6 MiB | 673 MiB |
+## Leistung und Speicher
 
-Der eigene Quellordner benötigte in einem separaten Test 535 ms für den Import samt Analyse und 61 ms für die erste Darstellung. Der erneute große TypeScript-Import zeigt die Wirkung der zwischengespeicherten Einheiten. Die Darstellung kann dabei trotzdem länger dauern.
+Die [Benchmarkübersicht](BENCHMARKS.md) enthält acht Testfälle, Methode, beide Messreihen und Links zu den Rohdaten. Besonders deutlich wird die Abwägung bei 2.000 Dateien und beim echten React-Quellstand. Für die erstmalige Analyse der 2.000 Dateien fiel der Median von 2.369 auf 1.173 ms. Beim React-Projekt stieg er von 567 auf 713 ms, bei der HTML-Einzeldatei von 423 auf 510 ms. Der ermittelte RSS-Spitzenwert der Browserprozesse lag im Median in allen acht Fällen über dem Ausgangsstand.
 
-### Messmethode
+`tests/storage_probe.py` untersuchte OPFS getrennt von der Anwendung. Chromium schrieb im gemessenen Einzellauf 8 MiB in 95 ms und las die geprüften Daten in 45 ms zurück. Im hier installierten WebKit war die geprüfte Schnittstelle nicht verfügbar. Die [Protokolldatei](evidence/opfs.json) beschreibt die konkrete Testumgebung. Die produktive Persistenz verwendet IndexedDB. Die Verfügbarkeit von OPFS in einer bestimmten Safari-Version lässt sich aus dieser Probe nicht ableiten.
 
-- `tests/benchmark.py` erzeugt ZIPs im Speicher und übergibt sie über die reguläre Importfunktion. Die TypeScript-Reihen haben sechs Zeilen je Datei. Je 20 Dateien bilden einen Ordner. Der HTML-Test kombiniert 12.000 Textabsätze, CSS, einen Button und eine lange JavaScript-Aufrufkette.
-- Der Test verwendet ein Chromium-Fenster mit 1.440 × 920 CSS-Pixeln. Alle fünf Durchläufe finden hintereinander im selben Browserkontext statt. Die kalten Dateisätze unterscheiden sich im Inhalt. Beim vierten Lauf ändert sich genau eine Datei.
-- „Import und Analyse“ beginnt vor dem Einlesen des ZIPs und endet nach der Übernahme der verknüpften Graphdaten aus dem Worker. Die Zeit für die synthetische ZIP-Erzeugung ist ausgeschlossen.
-- „Darstellung“ läuft von der Übergabe des neuen Projekts an den UI-Zustand bis zum zweiten Animationsframe nach dem React-Commit. Enthalten sind unter anderem Indizierung im UI, Projektion, Layout und Browserplanung. Die Angabe ist keine GPU-Zeit oder FPS-Messung.
-- „JS-Heap“ ist eine Momentaufnahme über das Chrome DevTools Protocol nach der Darstellung. Worker-Heaps und WASM-Speicher sind dabei nicht vollständig enthalten.
-- „Browser-RSS“ ist der größte in Abständen von rund 25 ms erfasste Summenwert des residenten Speichers der Chromium-Prozesse. Das schließt die Browsergrundlast ein, zählt gemeinsam genutzte Seiten teilweise mehrfach und trennt vorherige Durchläufe nicht heraus. Die Zahl ist keine präzise Angabe des ausschließlich von Code Atlas belegten Speichers.
-- Die Rohdaten stehen in [benchmark.json](benchmark.json). Das Ausführen von `python3 tests/benchmark.py` erzeugt eine neue Datei unter `test-results`.
+## Verbleibende Grenzen
 
-Die TS-Ketten sind bewusst klein pro Datei. Für sehr große Frameworkprojekte, stark vernetzten generierten Code oder extrem lange minifizierte Zeilen lassen sich aus diesen Messungen keine verlässlichen Obergrenzen ableiten.
+- Kein physisches iPad, kein Start in a-Shell und kein Windows-11-Rechner in der Testumgebung. WebKit unter Linux deckt die Geräteintegration, Hintergrundpausen und Speichergrenzen eines realen iPads nur teilweise ab. Der Windows-Starter wurde geprüft, aber nicht mit cmd.exe ausgeführt.
+- Keine Anfragen mit echten API-Schlüsseln und keine Live-Abnahme eines Modellanbieters oder eines öffentlichen GitHub-Repositories. Erreichbarkeit, Browserfreigaben und Ratenlimits der Anbieter bleiben umgebungsabhängig.
+- Vite meldet externe Node-Module und eine interne `eval`-Stelle im mitgelieferten Web-Tree-sitter-Laufzeitpaket. Die getesteten WASM-Parser liefen im Browser und offline. Die App startet bei der normalen Projektanalyse keine Projektprogramme, Installationsskripte oder Build-Konfigurationen.
+- Statische Auswertung kann dynamische Aufrufe, Datenwege, Framework-Konventionen und Abhängigkeiten über unvollständige Quellen übersehen. Es gibt keine Garantie für vollständige Alias-, ORM- oder Laufzeitauflösung. Manuelle Überprüfung anhand der Belege bleibt notwendig.
+- Kein Belastungstest an allen Importobergrenzen, kein Beweis eines festen maximalen RAM-Verbrauchs und keine umfassende Kompatibilitätsprüfung aller Geräte, Sprachen und Layoutkombinationen. Tests mit größeren realen Fremdprojekten sind weiterhin sinnvoll.
 
+Die Befehle für die Wiederholung stehen in der [README](../README.md). Die [technische Referenz](INTELLIGENCE.md) dokumentiert die Grenzen der Verfahren im Einzelnen.

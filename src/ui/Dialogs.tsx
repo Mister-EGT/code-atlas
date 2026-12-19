@@ -19,7 +19,7 @@ import {
   Send,
 } from 'lucide-react'
 import { type Index, type Item, kindNames, relNames, certNames } from '../analysis/model'
-import { job } from '../analysis/pipeline'
+import { job, cacheBudget } from '../analysis/pipeline'
 import type { Hit } from '../analysis/search'
 import { refs, defaults, type Request } from '../storage/import'
 import { store, type Workspace } from '../storage/db'
@@ -36,6 +36,13 @@ export type Dialog =
   | 'export'
   | 'assistant'
   | 'help'
+  | 'paths'
+  | 'query'
+  | 'control'
+  | 'rules'
+  | 'report'
+  | 'projects'
+  | 'handoff'
 export type Close = { close: () => void }
 export function ImportDialog({
   close,
@@ -338,30 +345,48 @@ export function Find({
     [language, setLang] = useState(''),
     [kind, setKind] = useState(''),
     [folder, setDir] = useState('')
-  const [results, set] = useState<Hit[]>([]),
-    [error, fail] = useState(''),
+  const [all, set] = useState<Hit[]>([]),
+    [page, paginate] = useState(0),
+    [mode, match] = useState('contains')
+  const results = all.slice(page * 200, (page + 1) * 200)
+  const historyKey = 'queries:' + w.name
+  const [saved, bookmarks] = useState<string[]>(() =>
+    JSON.parse(localStorage.getItem(historyKey) ?? '[]'),
+  )
+  const [history] = useState<string[]>(() =>
+    JSON.parse(localStorage.getItem('recent:' + w.name) ?? '[]'),
+  )
+  const [error, fail] = useState(''),
     [active, setActive] = useState(0),
     [busy, wait] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (commands) return
     setActive(0)
+    paginate(0)
     fail('')
     wait(true)
     const ac = new AbortController()
     const delayed = setTimeout(async () => {
-      const limit = setTimeout(() => {
-        fail('Suche dauerte zu lange. Bitte Ausdruck eingrenzen.')
-        ac.abort()
-        wait(false)
-      }, 4500)
+      const limit = setTimeout(
+        () => {
+          fail('Suche dauerte zu lange. Bitte Ausdruck eingrenzen.')
+          ac.abort()
+          wait(false)
+        },
+        regex ? 4500 : 30000,
+      )
       try {
         const hits = await job<Hit[]>(
           {
             type: 'search',
-            spec: { q, regex, language, kind, folder, items: w.graph.items, sources: w.sources },
+            revision: w.key,
+            budget: cacheBudget(),
+            spec: { q, mode, regex, language, kind, folder, items: w.graph.items, sources: w.sources },
           },
           ac.signal,
+          undefined,
+          10,
         )
         if (!ac.signal.aborted) set(hits)
       } catch (e) {
@@ -375,9 +400,18 @@ export function Find({
       clearTimeout(delayed)
       ac.abort()
     }
-  }, [q, regex, language, kind, folder, commands, w])
+  }, [q, regex, language, kind, folder, commands, w, mode])
   const options = actions.filter((a) => a.label.toLowerCase().includes(q.toLowerCase()))
   const pick = (hit: Hit, code = false) => {
+    if (q)
+      try {
+        localStorage.setItem(
+          'recent:' + w.name,
+          JSON.stringify([...new Set([q, ...history])].slice(0, 20)),
+        )
+      } catch {
+        /* storage quota */
+      }
     close()
     ;(code || hit.code ? nav.code : nav.pick)(idx.nodes.get(hit.id)!, hit.line)
   }
@@ -448,6 +482,45 @@ export function Find({
             />
           </div>
         )}
+        {!commands && (
+          <div className="searchmodes">
+            <select
+              aria-label="Suchmodus"
+              disabled={regex}
+              value={mode}
+              onChange={(e) => match(e.target.value)}
+            >
+              <option value="contains">Enthält</option>
+              <option value="prefix">Präfix</option>
+              <option value="fuzzy">Unscharf</option>
+            </select>
+            <select aria-label="Gespeichert und Verlauf" value="" onChange={(e) => setQ(e.target.value)}>
+              <option value="">Gespeichert und Verlauf</option>
+              {[...new Set([...saved, ...history])].map((v) => (
+                <option key={v} value={v}>
+                  {saved.includes(v) ? 'Gespeichert · ' : ''}
+                  {v}
+                </option>
+              ))}
+            </select>
+            <IconButton
+              title="Suchbegriff speichern"
+              aria-pressed={saved.includes(q)}
+              disabled={!q}
+              onClick={() => {
+                const v = saved.includes(q) ? saved.filter((n) => n !== q) : [q, ...saved]
+                bookmarks(v)
+                try {
+                  localStorage.setItem(historyKey, JSON.stringify(v))
+                } catch {
+                  fail('Speicher voll')
+                }
+              }}
+            >
+              <Save />
+            </IconButton>
+          </div>
+        )}
         {commands ? (
           <Virtual
             items={options}
@@ -474,6 +547,7 @@ export function Find({
           <>
             <Virtual
               items={results}
+              key={page}
               height={54}
               render={(hit, i) => (
                 <div className={'hit ' + (i === active ? 'active' : '')}>
@@ -493,8 +567,32 @@ export function Find({
               )}
             />
             <small>
-              {results.length === 1000 ? 'Erste 1.000' : results.length} Treffer · Umschalt + Eingabe
-              öffnet den Code
+              {all.length > 200 && (
+                <>
+                  <button
+                    className="tool"
+                    disabled={!page}
+                    onClick={() => {
+                      paginate(page - 1)
+                      setActive(0)
+                    }}
+                  >
+                    Zurück
+                  </button>{' '}
+                  {page + 1} / {Math.ceil(all.length / 200)}{' '}
+                  <button
+                    className="tool"
+                    disabled={(page + 1) * 200 >= all.length}
+                    onClick={() => {
+                      paginate(page + 1)
+                      setActive(0)
+                    }}
+                  >
+                    Weiter
+                  </button>
+                </>
+              )}
+              {all.length} Treffer · Umschalt + Eingabe öffnet den Code
             </small>
           </>
         ) : (
@@ -619,7 +717,13 @@ export function ExportDialog({ close, w, v }: { w: Workspace; v: Visual } & Clos
     </Modal>
   )
 }
-export function Assistant({ w, n, idx, close }: { w: Workspace; n?: Item; idx: Index } & Close) {
+export function Assistant({
+  w,
+  n,
+  idx,
+  close,
+  extra,
+}: { w: Workspace; n?: Item; idx: Index; extra?: unknown } & Close) {
   const [url, setUrl] = useState('http://localhost:1234/v1'),
     [model, setModel] = useState(''),
     [token, setToken] = useState(''),
@@ -648,6 +752,7 @@ export function Assistant({ w, n, idx, close }: { w: Workspace; n?: Item; idx: I
       name: w.name,
       where,
       profile: w.graph.info,
+      extra,
       edges: edges.slice(0, 80),
       findings: w.graph.findings.filter((f) => !n || f.id === n.id).slice(0, 12),
       source,

@@ -20,10 +20,10 @@ jobs:
       - name: Check package and publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v1.0.0
-          BLOB: bf1a3720bd2d43be011b1e5f6988da1e79e9bed1
-          SHA256: a9622cd1434d68d1a986772cc47405e816e22beee533df4f2ac2947864bdfedc
-          TITLE: Code Atlas v1.0.0 · Interactive Software Architecture Explorer
+          TAG: v1.1.0
+          BLOB: fd4edd39a49e95d712bd43658c6a0e83f590a012
+          SHA256: ee1265d21875a64b3baedc03398085308660339ff7de5f5cb48f094975f5d39e
+          TITLE: Code Atlas v1.1.0 · Architecture Intelligence Update
         run: |
           set -euo pipefail
           test "v$(jq -r .version package.json)" = "$TAG"

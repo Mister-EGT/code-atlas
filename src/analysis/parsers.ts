@@ -27,6 +27,8 @@ const config: ParserPlugin = {
     }
     if (['package.json', 'Cargo.toml', 'pyproject.toml'].includes(name)) {
       c.u.workspace = typeof value.name === 'string' ? value.name : undefined
+      c.u.pkgExports = value.exports
+      c.u.pkgImports = value.imports
       c.u.isMono = !!(value.workspaces || value.workspace)
       c.u.entry = [value.module, value.main].find((v) => typeof v === 'string')
       for (const group of [
@@ -41,17 +43,24 @@ const config: ParserPlugin = {
         for (const d of value.project.dependencies)
           if (typeof d === 'string') c.u.deps.push(d.split(/[<>= ]/)[0])
     }
-    if (/^(ts|js)config\.json$/.test(name)) {
-      c.u.aliases = []
-      for (const [k, v] of Object.entries(value.compilerOptions?.paths ?? {}))
-        if (Array.isArray(v) && typeof v[0] === 'string')
-          c.u.aliases.push([k, (value.compilerOptions?.baseUrl || '.') + '/' + v[0]])
+    if (value.compilerOptions || value.extends || /^(ts|js)config.*\.json$/.test(name)) {
+      const opt = value.compilerOptions ?? {}
+      if (typeof opt.baseUrl === 'string') c.u.baseUrl = opt.baseUrl
+      c.u.inherits = [value.extends].flat().filter((x) => typeof x === 'string')
+      if (opt.paths && typeof opt.paths === 'object') {
+        c.u.aliases = []
+        for (const [key, dest] of Object.entries(opt.paths))
+          if (Array.isArray(dest))
+            for (const d of dest) if (typeof d === 'string') c.u.aliases.push([key, d])
+      }
     }
   },
 }
 export const parsers: ParserPlugin[] = [
   { languages: ['JavaScript', 'TypeScript', 'JSX', 'TSX'], parse: (c, s) => javascript(c, s) },
   { languages: ['HTML'], parse: (c, s) => html(c, s) },
+  { languages: ['Vue', 'Svelte'], parse: async (c, code, l) => (await import('./sfc')).sfc(c, code, l) },
+  { languages: ['SCSS'], parse: (c, s) => css(c, s, 0, true) },
   { languages: ['CSS'], parse: (c, s) => css(c, s) },
   { languages: ['SQL'], parse: (c, s) => sql(c, s) },
   config,
@@ -74,6 +83,14 @@ export async function parseFile(file: Source): Promise<Unit> {
   } catch (e) {
     c.problem(String(e), 1, 'error')
   }
+  c.u.items[0].coverage = c.u.findings.some((f) => f.level === 'error')
+    ? 'error'
+    : !parser
+      ? 'text'
+      : c.u.findings.length ||
+          ['Java', 'C', 'C++', 'Rust', 'Go', 'Shell', 'SQL', 'Vue', 'Svelte', 'SCSS'].includes(l)
+        ? 'partial'
+        : 'parsed'
   c.u.items[0].cost = c.u.items.reduce((s, n) => s + n.cost, 0)
   return c.u
 }

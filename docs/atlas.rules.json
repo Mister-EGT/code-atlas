@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Datenbankzugriff in UI prüfen",
+    "kind": "db",
+    "from": "src/components/",
+    "to": "",
+    "allow": "",
+    "max": 10
+  },
+  {
+    "name": "Bestellungen nur über die öffentliche API verwenden",
+    "kind": "only",
+    "from": "",
+    "to": "src/orders/",
+    "allow": "src/orders/index.ts",
+    "max": 10
+  },
+  {
+    "name": "Keine direkten Zugriffe vom Shop auf das Admin-Projekt",
+    "kind": "deny",
+    "from": "apps/shop/",
+    "to": "apps/admin/",
+    "allow": "",
+    "max": 10
+  },
+  {
+    "name": "Entscheidungen pro Funktion prüfen",
+    "kind": "complexity",
+    "from": "",
+    "to": "",
+    "allow": "",
+    "max": 12
+  },
+  {
+    "name": "Keine zyklischen Imports",
+    "kind": "cycles",
+    "from": "",
+    "to": "",
+    "allow": "",
+    "max": 10
+  }
+]

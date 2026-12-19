@@ -1,0 +1,16 @@
+[
+  {
+    "browser": "chromium",
+    "version": "141.0.7390.0",
+    "available": true,
+    "bytes": 8388608,
+    "verified": true,
+    "writeMs": 95,
+    "readMs": 45
+  },
+  {
+    "browser": "webkit",
+    "version": "26.5",
+    "available": false
+  }
+]

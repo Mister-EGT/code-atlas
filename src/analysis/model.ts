@@ -79,7 +79,12 @@ export const relNames = {
   calls: 'Aufruf',
   extends: 'Vererbung',
   renders: 'Komponente',
-  reads: 'Zugriff',
+  reads: 'Lesezugriff',
+  writes: 'Schreibzugriff',
+  mutates: 'Mutation',
+  returns: 'Rückgabe',
+  callback: 'Funktionsreferenz',
+  control: 'Kontrollfluss',
   data: 'Datenfluss',
   listens: 'Listener',
   triggers: 'Auslöser',
@@ -96,7 +101,49 @@ export type Rel = keyof typeof relNames
 export type Confidence = 'exact' | 'likely' | 'open'
 export const certNames = { exact: 'Aufgelöst', likely: 'Wahrscheinlich', open: 'Offen' }
 export type Source = { path: string; code: string }
+export type Endpoint = {
+  application: string
+  service: string
+  root: string
+  host?: string
+  router: string
+  method: string
+  route: string
+  parameters: string[]
+  version?: string
+  handler?: string
+  candidates?: string[]
+}
+export type ScopeInfo = {
+  id: string
+  parent?: string
+  kind: string
+  start: number
+  end: number
+  bindings: [string, string][]
+}
+export type FlowBlock = { id: string; line: number; end: number; text: string; kind: string }
+export type ControlFlow = { blocks: FlowBlock[]; arcs: { from: string; to: string; label: string }[] }
+export type Coverage = 'parsed' | 'partial' | 'text' | 'error'
 export type Item = {
+  identity?: string
+  qualified?: string
+  fingerprint?: string
+  signature?: string
+  scope?: string
+  script?: string
+  typeInfo?: string
+  startOffset?: number
+  endOffset?: number
+  tags?: string[]
+  coverage?: Coverage
+  endpoint?: Endpoint
+  flow?: ControlFlow
+  declaredAs?: string
+  alias?: string
+  instance?: string
+  superName?: string
+  stableScope?: string
   id: string
   name: string
   kind: Kind
@@ -114,6 +161,9 @@ export type Item = {
   meta?: string
 }
 export type Edge = {
+  evidence?: 'syntax' | 'lexical' | 'resolver' | 'typescript' | 'heuristic' | 'projection'
+  col?: number
+  end?: number
   from: string
   to: string
   type: Rel
@@ -123,6 +173,15 @@ export type Edge = {
   label?: string
 }
 export type Ref = {
+  output?: string
+  assign?: string
+  scope?: string
+  script?: string
+  col?: number
+  end?: number
+  router?: string
+  evidence?: Edge['evidence']
+  blocked?: boolean
   from: string
   target: string
   type: Rel
@@ -133,6 +192,8 @@ export type Ref = {
   args?: { name: string; index: number; id?: string; prop?: string }[]
 }
 export type Binding = {
+  script?: string
+  mode?: 'require' | 'import'
   source: string
   line: number
   local?: string
@@ -149,6 +210,7 @@ export type Finding = {
   related?: string[]
 }
 export type Unit = {
+  contentKey?: string
   path: string
   items: Item[]
   imports: Binding[]
@@ -161,6 +223,13 @@ export type Unit = {
   isMono?: boolean
   incremental?: boolean
   aliases?: [string, string][]
+  baseUrl?: string
+  inherits?: string[]
+  vite?: [string, string][]
+  pkgExports?: unknown
+  pkgImports?: unknown
+  scopes?: ScopeInfo[]
+  framework?: string[]
 }
 export type Info = {
   frameworks: string[]
@@ -171,11 +240,33 @@ export type Info = {
   mono: boolean
   languages: string[]
 }
-export type Graph = { items: Item[]; edges: Edge[]; findings: Finding[]; info: Info }
+export type Graph = {
+  items: Item[]
+  edges: Edge[]
+  findings: Finding[]
+  info: Info
+  scopes?: ScopeInfo[]
+  projectId?: string
+  semantic?: string
+  reused?: number
+}
+export function fingerprint(value: string) {
+  let a = 2166136261,
+    b = 5381
+  for (let i = 0; i < value.length; i++) {
+    a = Math.imul(a ^ value.charCodeAt(i), 16777619)
+    b = Math.imul(b, 33) ^ value.charCodeAt(i)
+  }
+  return (a >>> 0).toString(36) + '-' + (b >>> 0).toString(36)
+}
 export const isFunction = (k: Kind) => ['function', 'method', 'component'].includes(k)
+const encodeURIComponentSafe = (s: string) =>
+  s.replace(/[%:#~@]/g, (k) => '%' + k.charCodeAt(0).toString(16))
 export class Collector {
   u: Unit
   ids = new Map<string, number>()
+  names = new Map<string, string>()
+  script?: string
   constructor(public file: Source) {
     const path = file.path
     this.u = {
@@ -207,12 +298,27 @@ export class Collector {
     parent = this.file.path,
     extra: Partial<Item> = {},
   ): Item {
-    const key = this.file.path + '::' + kind + ':' + name
+    const label = name.startsWith('λ L') ? 'λ' + (extra.fingerprint ?? '') : name
+    const owner = this.names.get(parent) || ''
+    const qualified = owner ? owner + '.' + label : label
+    const signature =
+      extra.signature ?? (extra.params !== undefined ? extra.params.replace(/\s+/g, '') : '')
+    const key =
+      (parent === this.file.path ? parent + (this.script ? '@' + this.script : '') : parent) +
+      '::' +
+      kind +
+      ':' +
+      encodeURIComponentSafe(label) +
+      (signature ? '~' + fingerprint(signature) : '') +
+      (extra.stableScope ? '@' + extra.stableScope : '')
     const n = this.ids.get(key) ?? 0
     this.ids.set(key, n + 1)
     const item = {
       id: key + (n ? '#' + n : ''),
       name,
+      qualified,
+      signature,
+      script: this.script,
       kind,
       line,
       end,
@@ -222,11 +328,20 @@ export class Collector {
       cost: isFunction(kind) ? 1 : 0,
       ...extra,
     }
+    this.names.set(item.id, qualified)
     this.u.items.push(item)
     return item
   }
   ref(from: string, type: Rel, target: string, line: number, options: Partial<Ref> = {}) {
-    if (target) this.u.refs.push({ from, type, target: target.slice(0, 320), line, ...options })
+    if (target)
+      this.u.refs.push({
+        from,
+        type,
+        script: this.script,
+        target: options.direct ? target : target.slice(0, 1024),
+        line,
+        ...options,
+      })
   }
   problem(detail: string, line = 1, level: Finding['level'] = 'warn', title = 'Parser-Hinweis') {
     this.u.findings.push({ id: this.file.path, title, line, detail, level })

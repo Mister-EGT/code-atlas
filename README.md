@@ -1,15 +1,28 @@
 # <img src="public/atlas.svg" width="32" align="left" alt=""> Code Atlas
 
-**Interaktive Architekturkarten für Softwareprojekte** · v1.0.0
+**Interaktive Architekturkarten für Softwareprojekte** · v1.1.0
 
-[Komplettpaket herunterladen](https://github.com/Mister-EGT/code-atlas/releases/download/v1.0.0/Code-Atlas-v1.0.0.zip) · [Release ansehen](https://github.com/Mister-EGT/code-atlas/releases/tag/v1.0.0) · [Architektur](docs/ARCHITEKTUR.md) · [Entwicklung](#entwicklung-und-überprüfung) · [Mitwirken](CONTRIBUTING.md)
+[Komplettpaket herunterladen](https://github.com/Mister-EGT/code-atlas/releases/download/v1.1.0/Code-Atlas-v1.1.0.zip) · [Release ansehen](https://github.com/Mister-EGT/code-atlas/releases/tag/v1.1.0) · [Architektur](docs/ARCHITEKTUR.md) · [Entwicklung](#entwicklung-und-überprüfung) · [Mitwirken](CONTRIBUTING.md)
 
 
 Code Atlas liest ein Projekt im Browser und baut aus dem Quellcode eine interaktive Architekturkarte auf. Über einen Knoten gelangst du zum Symbol, seinen Verwendungen und der Fundstelle im schreibgeschützten Monaco Editor. Für Import, statische Analyse, Suche, Diagramme und Export ist kein KI-Dienst erforderlich.
 
+Der Einstieg in die neuen Analysen liegt in der Tabzeile unter **Werkzeuge**. Auf dem Tablet öffnest du das Menü über das Symbol mit den verbundenen Punkten rechts oben. Für einen ersten Test wähle **Relationship Explorer** und gib im Beispiel als Start `submitOrder` und als Ziel `sendOrder` ein. Die Zeile im Ergebnis führt zum Aufruf, **Auf Karte zeigen** öffnet den Pfad in einem eigenen Tab.
+
+Die mitgelieferten [Versionshinweise](CHANGELOG.md) beschreiben die Änderungen gegenüber 1.0.0. Im [Prüfbericht](docs/PRUEFBERICHT.md) und in den [Messungen](docs/BENCHMARKS.md) stehen die tatsächlich getesteten Fälle und Einschränkungen.
+
+## Versionen
+
+| Version | Schwerpunkt | Paket |
+| --- | --- | --- |
+| [v1.1.0](https://github.com/Mister-EGT/code-atlas/releases/tag/v1.1.0) | Beziehungspfade, Architekturregeln, Vergleich bis zur Symbolebene | [ZIP](https://github.com/Mister-EGT/code-atlas/releases/download/v1.1.0/Code-Atlas-v1.1.0.zip) · [SHA-256](https://github.com/Mister-EGT/code-atlas/releases/download/v1.1.0/Code-Atlas-v1.1.0.zip.sha256) |
+| [v1.0.0](https://github.com/Mister-EGT/code-atlas/releases/tag/v1.0.0) | Erste Version mit zehn Ansichten, Monaco und Offlinebetrieb | [ZIP](https://github.com/Mister-EGT/code-atlas/releases/download/v1.0.0/Code-Atlas-v1.0.0.zip) · [SHA-256](https://github.com/Mister-EGT/code-atlas/releases/download/v1.0.0/Code-Atlas-v1.0.0.zip.sha256) |
+
+[Codeänderungen vergleichen](https://github.com/Mister-EGT/code-atlas/compare/v1.0.0...v1.1.0) · [Technische Referenz](docs/INTELLIGENCE.md) · [Beispielregeln](docs/atlas.rules.json)
+
 ## In zwei Minuten starten
 
-Lade **[Code-Atlas-v1.0.0.zip](https://github.com/Mister-EGT/code-atlas/releases/download/v1.0.0/Code-Atlas-v1.0.0.zip)** herunter und entpacke das gesamte Archiv. Es enthält den fertigen Build in `dist`, die Startprogramme und den Quellcode. Zum Starten genügt Python ab Version 3.9.
+Lade **[Code-Atlas-v1.1.0.zip](https://github.com/Mister-EGT/code-atlas/releases/download/v1.1.0/Code-Atlas-v1.1.0.zip)** herunter und entpacke das gesamte Archiv. Es enthält den fertigen Build in `dist`, die Startprogramme und den Quellcode. Zum Starten genügt Python ab Version 3.9.
 
 > Bei einem Git-Klon oder dem automatischen GitHub-Download „Source code“ erstellst du den Build zuerst mit `npm ci` und `npm run build` unter Node.js 24.
 
@@ -74,9 +87,9 @@ Unter „Importieren“ stehen Dateien, Ordner, ZIP, GitHub und gespeicherte St�
 
 „Importregeln und Ausschlüsse“ enthält die konfigurierbaren Regeln. Sie verwenden Gitignore-Muster, jeweils eine Regel pro Zeile. Die App wertet verfügbare `.gitignore`-Dateien pro Verzeichnis aus. Zusätzliche Ausschlüsse haben Vorrang. Standardmäßig sind unter anderem `node_modules`, `dist`, `.next`, `.venv`, stark verkleinerte JS/CSS-Dateien und `.env*` ausgenommen. Einzelne Browser lassen versteckte Dateien bei der Ordnerauswahl weg.
 
-Die Schutzgrenzen sind 16 MiB je Quelldatei, 96 MiB unterstützter Text je Import und 15.000 Dateien. Für ZIPs gelten vor dem Entpacken 256 MiB Archivgröße und zusätzlich 192 MiB deklarierter entpackter unterstützter Inhalt vor der abschließenden Regelauswahl. Große Archive mit generierten Inhalten deshalb vorab verkleinern. Die Grenzen sind keine Zusage, dass jedes Endgerät diese Mengen verarbeiten kann.
+Die Analysegrenzen sind 16 MiB je relevanter Datei, 96 MiB unterstützter Text je Import und 15.000 Dateien. Code Atlas inventarisiert ZIPs zuerst und entpackt nur Regeldateien, Git-Metadaten und die nach der Auswahl benötigten Dateien. Eine ausgeschlossene 17-MiB-Datei in `dist` belastet das Analysebudget nicht. Für die Inventur gelten eigene Schutzgrenzen von 256 MiB Archivgröße, 60.000 Einträgen und 4 GiB deklarierter Gesamtgröße. Einträge über dem Analysebudget, Binärdaten, ungültige Pfade oder unbekannte Dateitypen findest du unter **Werkzeuge → Projekte und Snapshots → Importprotokoll**. Ein beschädigtes Archivverzeichnis und systematische Dekompressionsfehler können den Import weiterhin abbrechen. Die Grenzwerte garantieren keine ausreichende Speicherkapazität auf deinem Gerät.
 
-**Eine Datei aktualisieren.** Öffne per Rechtsklick oder langem Drücken das Menü einer Datei. „Datei im Projekt aktualisieren“ ersetzt den Inhalt unter dem bestehenden Projektpfad in einer neuen lokalen Analyse. Der vorige Stand erscheint als Vergleichsbasis. Die Originaldatei auf dem Gerät bleibt unverändert. Für mehrere Änderungen importiere den Ordner erneut. Unveränderte Einheiten werden bei vorhandenem Cache wiederverwendet.
+**Eine Datei aktualisieren.** Öffne per Rechtsklick oder langem Drücken das Menü einer Datei. „Datei im Projekt aktualisieren“ ersetzt den Inhalt unter dem bestehenden Projektpfad in einer neuen lokalen Analyse. Der vorige Stand erscheint als Vergleichsbasis. Die Originaldatei auf dem Gerät bleibt unverändert. Für mehrere Änderungen öffne **Projekte und Snapshots → Dateien und Ausschlüsse bearbeiten**. Mehrere Einzeldateien werden eindeutigen Projektpfaden zugeordnet. Gib bei gleichen Namen den Zielordner an. Ein Ordner wird relativ zu seiner Wurzel zusammengeführt. Fehlende Dateien entfernst du über Häkchen und den Knopf oben. Bei Änderungen an Ausschlüssen werden vorhandene Dateien erst bei einer erneuten Auswahl der Quelle ausgefiltert. Unveränderte Einheiten werden bei vorhandenem Cache wiederverwendet.
 
 ### Lokale Git-Stände
 
@@ -106,8 +119,11 @@ Das Programm liest Git-Objekte über `ls-tree` und `cat-file`. Es wechselt keine
 | Impact | Rückwärts über bekannte Beziehungen ermittelte direkte, indirekte und mögliche Verbraucher |
 
 - Verschiebe den Hintergrund oder einzelne Knoten durch Ziehen. Zoome mit Mausrad, zwei Fingern oder den Zoomtasten. Klicke in die Minikarte, um den Ausschnitt zu verschieben.
-- Im automatischen Modus wechselt die Detailebene abhängig vom Zoom relativ zur eingepassten Karte. Über „Dateien“, „Module“ oder „Symbole“ lässt sie sich festsetzen. Der Menüeintrag „Automatischer Zoom“ aktiviert den Wechsel erneut.
-- Große Einzeldateien werden auf Symbolebene nach Quellposition zusammengefasst. Öffne einen Abschnitt per Doppelklick oder Doppeltipp. „Abschnitte“ führt zurück.
+- Die automatische Detailfolge umfasst Projekt, Anwendungen, Module, Verzeichnisse, Dateien, Klassen und UI, Symbole sowie Belegstellen. Zoome mit dem Zeiger über dem interessierenden Knoten. Die Karte versucht, den räumlichen Bezug zu diesem Element beizubehalten. Über das Ebenenmenü kannst du die Ansicht festsetzen. Der Menüeintrag „Automatischer Zoom“ aktiviert den Wechsel erneut.
+- Große Einzeldateien werden auf Symbolebene nach statischen Namenshinweisen und ergänzend nach Position zusammengefasst. „Automatisch“ kennzeichnet Vermutungen. Markiere in einer Einzeldatei mehrere Symbole und wähle **Werkzeuge → Auswahl gruppieren**, um selbst eine Gruppe zu benennen.
+- Bei vielen sichtbaren Elementen bündelt die Karte die Geschwister. Öffne Gruppen durch Doppelklick oder Doppeltipp. Der Zurückpfeil in der Tabzeile führt zur vorigen Projektion. **Gesamtkarte** entfernt den Fokus. Interne Kanten siehst du nach dem Öffnen einer Gruppe.
+- Knoten lassen sich im Kontextmenü fixieren, zentrieren oder als Ausgangspunkt für die Nachbarschaft nutzen. Mehrere ausgewählte Knoten wandern gemeinsam. **Werkzeuge** bietet eine kompakte Ansicht und sichert einen Teilgraphen als Tab. Speichere den Arbeitsbereich, um ihn nach einem Neustart weiterzuverwenden.
+- Zur Auswahl stehen zwei hierarchische Richtungen, Kreis, Raster, Kräfte, Radial und Modulblöcke. Der Schalter mit zwei Spalten teilt Karte und Quelltext. Ziehe den Trenner zum Anpassen. Das Analysepanel lässt sich über **Werkzeuge** ablösen, an der Kopfzeile verschieben und wieder andocken.
 - Die Architektur blendet isolierte Elemente standardmäßig aus, sofern Verbindungen existieren. Aktiviere sie unter „Filter“. Unabhängig davon bleiben sie im Projektbaum und in der Suche erreichbar.
 - Durchgezogene Linien zeigen statisch aufgelöste Ziele. Gestrichelte Linien stehen für plausible Zuordnungen. Gepunktete Linien verweisen auf offene Ziele. Die Auswahl einer Kante zeigt den Beleg. Für gruppierte Kanten ist es der erste Beleg, alle Einzelfunde stehen unter „Beziehungen“.
 - Pfeile gehen grundsätzlich vom verweisenden Element zum Ziel. Ein Datenbezug führt vom Verbraucher zur Quelle. Ein API-Handler ist vom Endpunkt aus verknüpft. Die Karte zeichnet keine aufgezeichnete Ausführungsreihenfolge.
@@ -130,13 +146,34 @@ Das Programm liest Git-Objekte über `ls-tree` und `cat-file`. Es wechselt keine
 | Escape | Menü schließen, Vollbild verlassen oder zur Karte zurückkehren |
 | Umschalt + Eingabe in der Suche | Fundstelle in Monaco öffnen |
 
-Die Suche berücksichtigt Quelltext einschließlich Kommentaren, Pfade und erkannte Elemente. RegExp, Sprache, Typ und Pfad sind kombinierbar. Der Worker liefert bis zu 1.000 Treffer. Bei ungewöhnlich langen Ausdrücken wird er nach 4,5 Sekunden beendet. Die Quelltextsuche arbeitet zeilenweise.
+Die Suche kombiniert Namen und Quelltexte inklusive Kommentaren mit Sprache, Elementtyp und Pfad. Wähle Enthält, Präfix oder Unscharf. Die unscharfe Suche akzeptiert Zeichen in derselben Reihenfolge mit Lücken. Reguläre Ausdrücke arbeiten zeilenweise und haben ein Zeitbudget von 4,5 Sekunden. Ergebnisse stehen in Seiten mit je 200 Einträgen bereit. Der erste Suchlauf kann Zeit für den lokalen Index benötigen. Das Speichersymbol merkt den Suchbegriff, der Verlauf enthält die zuletzt geöffneten Anfragen. Im Inspektor zeigt **Bezüge** die Definition, direkte Referenzen und Abhängigkeiten.
 
 ## Arbeitsbereiche und Vergleich
 
 Über den Projektnamen oder die Befehlspalette erreichst du die lokalen Arbeitsbereiche. Speichern legt Quelltexte, Modell und ausgewählte Ansichtsoptionen in IndexedDB ab. Erneutes Speichern desselben Importstandes aktualisiert den Eintrag. Neue Importe erzeugen neue Stände. Speichere den aktuellen Stand vor einem Projektwechsel, falls du später darauf zurückgreifen möchtest.
 
 Importiere für einen Vergleich die neuere Fassung als Hauptprojekt. Wähle unten „Vergleich“ und „Basisversion wählen“. Öffne dort die ältere Fassung. Grün markiert hinzugefügte, Rot entfernte und Gelb geänderte Dateien. Die Liste benennt auch Änderungen an Symbolen, Endpunkten, Strukturen und Zyklen. Ein Klick auf eine entfernte Datei öffnet deren frühere Fassung. Eine Vermutung über Verschiebung oder Umbenennung beruht auf einer übereinstimmenden normalisierten Implementierung.
+
+### Projekte, Versionen und Wiederherstellung
+
+1. Öffne **Werkzeuge → Projekte und Snapshots**. Ein Snapshot erhält Projektname und Zeitstempel. Benenne verschiedene Projekte eindeutig. Mit dem Schalter für automatische Snapshots speicherst du bei Aktualisierungen beide Stände lokal. Die Option ist standardmäßig aus.
+2. **Neu analysieren** wendet das ausgewählte Profil an. Standard verwendet dateibezogene Parser und die lexikalische Auflösung. **Vertieft** lädt bei JS/TS zusätzlich den TypeScript-Compiler. An einer importierten, typisierten Klasseninstanz kann dieser weitere Methodenziele finden. Die Typbibliotheken des Betriebssystems und fremde Pakete werden nicht nachgeladen.
+3. Über **Vergleichen** wählst du einen gespeicherten Stand als Basis für den Änderungsbericht. Bei einem normalen Importvergleich wechselt die Karte in die Vergleichsansicht. Der Knopf **Diff** öffnet den Bericht. Wähle eine Änderung, um Basis und aktuellen Code in Monaco zu sehen. Bei schmaler Fläche kann Monaco die Zeilen untereinander anordnen.
+4. Über der Vergleichskarte kannst du zwischen Dateien, allen Änderungen und einzelnen Symboltypen wechseln. Verschiebungen und Signaturwechsel mit neuen IDs erscheinen auf der Karte als alter und neuer Knoten. Der Bericht erläutert die Zuordnung. Exporte in Markdown, JSON und PDF beziehen sich auf den gesamten Bericht. Für Quelltexte mit nichtlateinischen Zeichen sind Markdown und JSON verlustfrei. Das Berichts-PDF ersetzt nicht unterstützte Zeichen.
+5. Über **Backup und Transfer** exportierst du einen Stand als JSON und öffnest ihn auf einem anderen Gerät. Er enthält Quelltexte, Regeln, Profil und die gewählten Ausschlüsse im Klartext. Code Atlas validiert Pfade und Größen und baut den Graphen erneut auf. Layouts, Schlüssel, Browserdaten, übrige Versionen und GitHub-Zugang werden nicht mitgegeben.
+6. Bei direkt von GitHub geladenen Projekten kannst du unter **Dateien und Ausschlüsse bearbeiten** dieselbe öffentliche Referenz neu laden. Bei einem festen Commit bleibt diese unverändert. Lokale Git-Projekte werden anhand einer erneuten Ordnerauswahl oder eines neuen Git-Snapshots aktualisiert.
+
+### Analysewerkzeuge
+
+| Werkzeug | So verwendest du es |
+| --- | --- |
+| Relationship Explorer | Start und Ziel aus den gefilterten Listen wählen, Richtung, Tiefe, Typ, Sicherheit und ausgeschlossene Pfadpräfixe festlegen. Anklickbare Schritte enthalten den Quellort. Bis zu sechs Pfade werden in aufsteigender Länge angeboten. |
+| Graphabfrage | Wähle Aufrufer, Store-Zugriffe, zyklische Dateien, Komplexität, APIs ohne erkannte Verbraucher oder eine Datenflussrichtung. Die Ergebnistabelle führt zu Karte und Definition. Pfadabfragen erfolgen im Relationship Explorer. |
+| Kontrollfluss | Wähle eine JS-, TS-, JSX- oder TSX-Funktion. Klicke einen Block an, um den Code zu prüfen. Folge den beschrifteten Ausgängen oder öffne die Stelle in Monaco. |
+| Architekturregeln | Wähle Regel, Pfadpräfixe und ggf. Grenzwert. Füge die Prüfung hinzu, kontrolliere die Vorschau und wähle **Regeln anwenden**. Markierte Knoten und zugehörige Dateien erhalten eine rote Akzentfarbe. Speichere den Stand, um die Regeln zu behalten. |
+| Agent Handoff | Markiere Befunde und wähle Codex, Astra oder einen anderen Coding-Agenten. Die lokale Markdown-Datei enthält Prüfauftrag, Belege und Abnahmekriterien. Es wird keine Nachricht versendet. |
+
+Für reproduzierbare Prüfungen kannst du den Inhalt von [atlas.rules.json](docs/atlas.rules.json) unter **Architekturregeln → JSON bearbeiten** einfügen. Details zu Grenzwerten, Richtung und Reichweite stehen in der [technischen Referenz](docs/INTELLIGENCE.md).
 
 ## Exporte
 
@@ -183,12 +220,16 @@ python3 -m pip install -r tests/requirements.txt
 python3 -m playwright install chromium webkit
 python3 tests/browser.py
 python3 tests/webkit.py
+python3 tests/upgrade.py
+python3 tests/gestures.py
+python3 tests/storage_probe.py
 python3 tests/self_check.py
 python3 tests/git_snapshot_test.py
 python3 tests/benchmark.py
 ```
 
-Unter Linux können zusätzliche Browserbibliotheken erforderlich sein. `CHROME_BIN` kann auf einen bereits installierten Chromium-Browser zeigen. Die Benchmark schreibt maschinenlesbare Messwerte nach `test-results/benchmark.json`.
+Für die Prüfung des ausgelieferten ZIPs inklusive Offline-Neustart in beiden Browsern führe `python3 tests/release_check.py ../Code-Atlas-v1.1.0.zip` aus. Bei einem abweichenden Ablageort gib den tatsächlichen Pfad zum Archiv an.
+
+Unter Linux können zusätzliche Browserbibliotheken erforderlich sein. `CHROME_BIN` kann auf einen bereits installierten Chromium-Browser zeigen. Das Messskript schreibt `test-results/benchmark-1.1.json`. Für den identischen React-Quellstand und den Vergleichsbuild wird das unveränderte Paket 1.0.0 zusätzlich benötigt. Hinweise zur Reproduktion stehen in [BENCHMARKS.md](docs/BENCHMARKS.md).
 
 Weiterführende Details stehen in [Architektur](docs/ARCHITEKTUR.md) und [Test- und Messbericht](docs/PRUEFBERICHT.md). Die gebündelten Lizenztexte befinden sich in `dist/THIRD-PARTY-NOTICES.txt` im Komplettpaket und im lokalen Build.
-

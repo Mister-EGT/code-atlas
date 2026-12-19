@@ -194,6 +194,7 @@ export function svgText() {
   svg.setAttribute('viewBox', extent)
   svg.setAttribute('width', String(width))
   svg.setAttribute('height', String(height))
+  svg.querySelectorAll('[data-layer] [display="none"]').forEach((n) => n.removeAttribute('display'))
   svg.querySelector('[data-layer]')?.removeAttribute('transform')
   const rect = document.createElementNS(svg.namespaceURI, 'rect')
   ;['x', 'y', 'width', 'height'].forEach((a, i) => rect.setAttribute(a, extent.split(' ')[i]))

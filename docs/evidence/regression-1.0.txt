@@ -1,0 +1,25 @@
+ RUN  v4.1.11 <projekt>
+
+ × tests/regression.test.ts > exact alias, resolved call and position 17ms
+   → Cannot read properties of undefined (reading 'length')
+ × tests/regression.test.ts > nested config extends, fallback wildcard and baseUrl 8ms
+   → expected [ '@package:~ui', '@package:lib' ] to deeply equal [ 'src/ui/X.ts', 'src/lib/helpers.ts' ]
+ × tests/regression.test.ts > unresolved configured alias stays open 2ms
+   → expected 'exact' to be 'open' // Object.is equality
+ × tests/regression.test.ts > workspace exports, private package imports and static Vite mappings 4ms
+   → expected [ '@package:@a/ui', …(2) ] to deeply equal [ 'packages/ui/src/button.ts', …(2) ]
+ × tests/regression.test.ts > ignore generated 17 MiB before zip limits 390ms
+   → Archivinhalt zu groß. Bitte in kleinere Pakete aufteilen.
+ × tests/regression.test.ts > separate applications with identical routes 6ms
+   → expected 1 to be 2 // Object.is equality
+ × tests/regression.test.ts > module scripts cannot see each other’s lexical bindings 9ms
+   → expected { …(7) } to match object { confidence: 'open', line: 2 }
+(5 matching properties omitted from actual)
+ × tests/regression.test.ts > var is function scoped, let is block scoped 4ms
+   → expected [] to deeply equal [ 'x' ]
+ × tests/regression.test.ts > const alias and inherited instance methods 4ms
+   → expected undefined to be 'exact' // Object.is equality
+ × tests/regression.test.ts > stable method identities after class insertion 2ms
+   → expected 'a.ts::method:run' to deeply equal 'a.ts::method:run#1'
+ × tests/regression.test.ts > large diagrams retain every item or group membership 57ms
+   → expected 90 to be 360 // Object.is equality

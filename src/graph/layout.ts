@@ -1,3 +1,4 @@
+import { forceSimulation, forceLink, forceManyBody, forceCollide, forceCenter } from 'd3-force'
 import dagre from '@dagrejs/dagre'
 import { hierarchy, treemap } from 'd3-hierarchy'
 import { dir, type Item } from '../analysis/model'
@@ -10,7 +11,15 @@ export type Drawing = {
   width: number
   height: number
 }
-export const layouts = { TB: 'Hierarchisch', LR: 'Horizontal', circle: 'Kreis', grid: 'Raster' }
+export const layouts = {
+  TB: 'Hierarchisch',
+  LR: 'Horizontal',
+  circle: 'Kreis',
+  grid: 'Raster',
+  force: 'Kräfte',
+  radial: 'Radial',
+  modules: 'Modulblöcke',
+}
 export type Layout = keyof typeof layouts
 const w = 186,
   h = 66
@@ -47,7 +56,86 @@ export function layout(
   let width = 0,
     height = 0
   const routes = new Map<string, Point[]>()
-  if (mode === 'TB' || mode === 'LR') {
+  if (mode === 'TB' && data.nodes.length > 5 && !data.edges.length) mode = 'grid'
+  const widthOf = (n: Item) => (compact ? 153 : Math.min(286, Math.max(w, n.name.length * 7 + 66)))
+  if (mode === 'force' || mode === 'radial' || mode === 'modules') {
+    const items = data.nodes.map((item) => ({ item, x: 0, y: 0, w: widthOf(item), h }))
+    const nodes = new Map(items.map((b) => [b.item.id, b]))
+    if (mode === 'force') {
+      const links = data.edges.map((e) => ({ source: nodes.get(e.from)!, target: nodes.get(e.to)! }))
+      items.forEach((b, i) => {
+        b.x = Math.cos(i * 2.4) * Math.sqrt(i) * 120
+        b.y = Math.sin(i * 2.4) * Math.sqrt(i) * 120
+      })
+      forceSimulation(items)
+        .force('links', forceLink(links).distance(270))
+        .force('charge', forceManyBody().strength(-1800))
+        .force('collide', forceCollide<Box>((b) => b.w / 2 + 12).iterations(3))
+        .force('center', forceCenter())
+        .stop()
+        .tick(240)
+    } else if (mode === 'radial') {
+      const adj = new Map(items.map((n) => [n.item.id, new Set<string>()]))
+      for (const e of data.edges) {
+        adj.get(e.from)?.add(e.to)
+        adj.get(e.to)?.add(e.from)
+      }
+      const ring = new Map<string, number>(),
+        queue = [...adj.keys()].sort((a, b) => adj.get(b)!.size - adj.get(a)!.size)
+      const seed = queue.shift()!
+      ring.set(seed, 0)
+      for (const [id, d] of ring)
+        for (const next of adj.get(id)!) if (!ring.has(next)) ring.set(next, d + 1)
+      const layers = new Map<number, Box[]>()
+      for (const b of items) {
+        const d = ring.get(b.item.id) ?? Infinity
+        if (!layers.has(d)) layers.set(d, [])
+        layers.get(d)!.push(b)
+      }
+      let radius = 0
+      for (const [d, row] of [...layers].sort(([a], [b]) => a - b)) {
+        if (d) radius = Math.max(radius + 320, row.length * 52)
+        row.forEach((b, i) => {
+          b.x = radius * Math.cos((i * 2 * Math.PI) / row.length)
+          b.y = radius * Math.sin((i * 2 * Math.PI) / row.length)
+        })
+      }
+    } else {
+      const modules = new Map<string, Box[]>()
+      for (const b of items) {
+        const key = dir(b.item.path)
+        if (!modules.has(key)) modules.set(key, [])
+        modules.get(key)!.push(b)
+      }
+      let x = 0,
+        y = 0,
+        last = 0
+      for (const row of modules.values()) {
+        const cols = Math.ceil(Math.sqrt(row.length * 0.6))
+        if (x + cols * 312 > Math.max(950, Math.sqrt(items.length) * 260)) {
+          y = last + 96
+          x = 0
+        }
+        row
+          .sort((a, b) => a.item.path.localeCompare(b.item.path))
+          .forEach((b, i) => {
+            b.x = x + (i % cols) * 312
+            b.y = y + Math.floor(i / cols) * 102
+            last = Math.max(last, b.y + 80)
+          })
+        x += cols * 312 + 72
+      }
+    }
+    const left = Math.min(...items.map((b) => b.x - b.w / 2)),
+      top = Math.min(...items.map((b) => b.y - b.h / 2))
+    for (const b of items) {
+      b.x -= left
+      b.y -= top
+      width = Math.max(width, b.x + b.w / 2)
+      height = Math.max(height, b.y + b.h / 2)
+      boxes.push(b)
+    }
+  } else if (mode === 'TB' || mode === 'LR') {
     const graph = new dagre.graphlib.Graph()
       .setGraph({
         rankdir: mode,
@@ -60,12 +148,12 @@ export function layout(
       })
       .setDefaultEdgeLabel(() => ({}))
     const ids = new Map(data.nodes.map((n, i) => [n.id, 'v' + i]))
-    for (const n of data.nodes) graph.setNode(ids.get(n.id)!, { width: w, height: h })
+    for (const n of data.nodes) graph.setNode(ids.get(n.id)!, { width: widthOf(n), height: h })
     for (const e of data.edges) if (e.from !== e.to) graph.setEdge(ids.get(e.from)!, ids.get(e.to)!)
     dagre.layout(graph)
     for (const item of data.nodes) {
       const n = graph.node(ids.get(item.id)!)
-      boxes.push({ x: n.x, y: n.y, w, h, item })
+      boxes.push({ x: n.x, y: n.y, w: widthOf(item), h, item })
     }
     for (const e of data.edges) {
       const path = graph.edge(ids.get(e.from)!, ids.get(e.to)!)

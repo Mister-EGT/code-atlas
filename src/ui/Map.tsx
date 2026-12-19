@@ -10,11 +10,15 @@ import {
   CheckSquare2,
 } from 'lucide-react'
 import { kindNames, relNames, certNames, dir, base, type Item, type Edge } from '../analysis/model'
-import { layout, connector, type Point, type Layout, type Box } from '../graph/layout'
+import { levels } from '../graph/clusters'
+import { useDrawing, spatial } from '../graph/useDrawing'
+import { connector, type Point, type Layout, type Box } from '../graph/layout'
 import { type Visual, type Options, type Detail } from '../graph/project'
 import { IconButton, category, palette, kindIcons, type Nav } from './common'
 type Camera = { x: number; y: number; k: number }
 type Props = {
+  storageKey: string
+  violations?: Set<string>
   data: Visual
   options: Options
   mode: Layout
@@ -25,7 +29,7 @@ type Props = {
   select: (n: Item, add: boolean) => void
   multi: (ids: string[]) => void
   toggle: (n: Item) => void
-  semantic: (level: Detail) => void
+  semantic: (level: Detail, focus?: string) => void
   auto: boolean
   full: boolean
   maximize: () => void
@@ -43,6 +47,8 @@ function dist(a: Point, b: Point) {
 }
 const mid = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
 export default function ArchitectureMap({
+  storageKey,
+  violations,
   data,
   options,
   mode,
@@ -63,22 +69,67 @@ export default function ArchitectureMap({
 }: Props) {
   const tree = options.view === 'treemap'
   const phone = innerWidth <= 540
-  const drawing = useMemo(
-    () => layout(data, mode, tree ? metric : '', phone),
-    [data, mode, tree, metric, phone],
-  )
+  const { drawing, pending } = useDrawing(data, mode, tree ? metric : '', phone || !!options.compact)
   const key =
     options.view +
     mode +
     metric +
-    data.nodes.map((n) => n.id).join('|') +
+    drawing.boxes.map((n) => n.item.id).join('|') +
     drawing.width +
     ',' +
     drawing.height
   const ref = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 800, h: 650 })
   const [cam, change] = useState<Camera>({ x: 0, y: 0, k: 1 })
-  const [moves, move] = useState<Record<string, Point>>({})
+  const saved = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem(storageKey) ?? '{}') as {
+        cam?: Camera
+        moves?: Record<string, Point>
+        key?: string
+      }
+    } catch {
+      return {}
+    }
+  }, [storageKey])
+  const [moves, move] = useState<Record<string, Point>>(saved.moves ?? {})
+  const ready = useRef(false),
+    anchor = useRef<{ id: string; path: string; x: number; y: number; k: number } | null>(null)
+  const levelFit = useRef(0)
+  const latest = useRef({ key, cam, moves })
+  if (!pending) latest.current = { key, cam, moves }
+  useLayoutEffect(() => {
+    const save = () => {
+      try {
+        if (ready.current) localStorage.setItem(storageKey, JSON.stringify(latest.current))
+      } catch {
+        /* storage quota */
+      }
+    }
+    const id = setTimeout(save, 190)
+    return () => clearTimeout(id)
+  }, [key, cam, moves, pending])
+  useLayoutEffect(
+    () => () => {
+      try {
+        if (ready.current) localStorage.setItem(storageKey, JSON.stringify(latest.current))
+      } catch {
+        /* storage quota */
+      }
+    },
+    [storageKey],
+  )
+  useLayoutEffect(() => {
+    if (pending) return
+    const pinned = drawing.boxes.filter(
+      (b) => options.pinned?.includes(b.item.id) && !Object.hasOwn(moves, b.item.id),
+    )
+    if (pinned.length)
+      move((prev) => ({
+        ...prev,
+        ...Object.fromEntries(pinned.map((b) => [b.item.id, { x: b.x, y: b.y }])),
+      }))
+  }, [options.pinned, key, pending])
   const [mini, setMini] = useState(() => innerWidth > 700)
   const [add, setAdd] = useState(false)
   const [hover, setHover] = useState('')
@@ -91,6 +142,7 @@ export default function ArchitectureMap({
         start: Point
         cam: Camera
         node?: Box
+        group?: Box[]
         edge?: Edge
         moved: boolean
         multi: boolean
@@ -121,44 +173,80 @@ export default function ArchitectureMap({
     return () => observer.disconnect()
   }, [])
   useLayoutEffect(() => {
-    change(camera())
-    move({})
+    if (pending || !drawing.boxes.length) return
+    const a = anchor.current
+    const target =
+      a &&
+      (drawing.boxes.find((b) => b.item.id === a.id) ??
+        drawing.boxes.find(
+          (b) =>
+            b.item.path === a.path ||
+            data.groups.get(b.item.id)?.some((m) => m.id === a.id || m.path === a.path),
+        ))
+    const at = target && (Object.hasOwn(moves, target.item.id) ? moves[target.item.id] : target)
+    const next =
+      a && at
+        ? { k: a.k, x: a.x - at.x * a.k, y: a.y - at.y * a.k }
+        : !ready.current && saved.key === key && saved.cam
+          ? saved.cam
+          : camera()
+    change(next)
+    levelFit.current = next.k
+    if (size.w === ref.current?.clientWidth && size.h === ref.current?.clientHeight) ready.current = true
+    anchor.current = null
     setTip(null)
     setHover('')
-  }, [key, size.w, size.h])
+  }, [key, size.w, size.h, options.detail])
   const boxes = useMemo(
-    () => new Map(drawing.boxes.map((b) => [b.item.id, { ...b, ...moves[b.item.id] }])),
+    () =>
+      new Map(
+        drawing.boxes.map((b) => [
+          b.item.id,
+          { ...b, ...(Object.hasOwn(moves, b.item.id) ? moves[b.item.id] : {}) },
+        ]),
+      ),
     [drawing, moves],
   )
   useLayoutEffect(() => {
     if (!center) return
     const b = boxes.get(center.split('\0')[0])
     if (!b) return
-    const k = Math.max(fit, Math.min(1.05, cam.k))
+    const k = Math.max(fit, Math.min(2, Math.max(1.05, cam.k)))
+    change({ x: size.w / 2 - b.x * k, y: size.h / 2 - b.y * k, k })
+  }, [center, pending])
+  const nextLevel = (k: number, p: Point = { x: size.w / 2, y: size.h / 2 }) => {
     if (
-      b.x * cam.k + cam.x < 50 ||
-      b.x * cam.k + cam.x > size.w - 50 ||
-      b.y * cam.k + cam.y < 50 ||
-      b.y * cam.k + cam.y > size.h - 50 ||
-      cam.k < 0.45
+      !auto ||
+      options.view !== 'architecture' ||
+      pointers.current.size > 1 ||
+      options.subset ||
+      options.drill ||
+      pending
     )
-      change({ x: size.w / 2 - b.x * k, y: size.h / 2 - b.y * k, k })
-  }, [center])
-  const nextLevel = (k: number) => {
-    if (!auto || options.view !== 'architecture' || pointers.current.size > 1) return false
-    if (k > fit * 1.65 && options.detail !== 'symbols') {
-      semantic(options.detail === 'files' ? 'symbols' : 'files')
-      return true
+      return false
+    const order = Object.keys(levels) as Detail[],
+      i = order.indexOf(options.detail)
+    const direction = k > levelFit.current * 1.6 ? 1 : k < levelFit.current * 0.62 ? -1 : 0
+    const to = order[i + direction]
+    if (!direction || !to) return false
+    const distance = (b: Box) => Math.hypot(b.x * cam.k + cam.x - p.x, b.y * cam.k + cam.y - p.y)
+    const focus = [...boxes.values()].sort((a, b) => distance(a) - distance(b))[0]
+    if (!focus) return false
+    const member = data.groups.get(focus.item.id)?.[0] ?? focus.item
+    anchor.current = {
+      id: member.id,
+      path: member.path,
+      x: focus.x * cam.k + cam.x,
+      y: focus.y * cam.k + cam.y,
+      k,
     }
-    if (k < fit * 0.62 && options.detail !== 'modules') {
-      semantic(options.detail === 'files' ? 'modules' : 'files')
-      return true
-    }
-    return false
+    levelFit.current = k
+    semantic(to, member.id)
+    return true
   }
   const zoom = (factor: number, p: Point = { x: size.w / 2, y: size.h / 2 }) => {
     const k = Math.max(fit * 0.15, Math.min(5, cam.k * factor))
-    if (nextLevel(k)) return
+    if (nextLevel(k, p)) return
     change({ k, x: p.x - ((p.x - cam.x) * k) / cam.k, y: p.y - ((p.y - cam.y) * k) / cam.k })
   }
   const point = (e: { clientX: number; clientY: number }) => {
@@ -169,7 +257,13 @@ export default function ArchitectureMap({
     const el = ref.current!
     const wheel = (e: WheelEvent) => {
       e.preventDefault()
-      zoom(Math.exp(-Math.max(-200, Math.min(200, e.deltaY)) * 0.002), point(e))
+      zoom(
+        Math.exp(
+          -Math.max(-200, Math.min(200, e.deltaY * (e.deltaMode === 1 ? 16 : 1))) *
+            (e.ctrlKey ? 0.008 : 0.002),
+        ),
+        point(e),
+      )
     }
     el.addEventListener('wheel', wheel, { passive: false })
     return () => el.removeEventListener('wheel', wheel)
@@ -199,6 +293,12 @@ export default function ArchitectureMap({
     const edge = edgeIndex === null ? undefined : drawing.lines[Number(edgeIndex)]?.edge
     const g = (gesture.current = {
       node,
+      group:
+        node && selected.includes(node.item.id)
+          ? Array.from(boxes.values()).filter((b) => selected.includes(b.item.id))
+          : node
+            ? [node]
+            : [],
       edge,
       cam,
       start: p,
@@ -238,8 +338,14 @@ export default function ArchitectureMap({
     const dx = p.x - g.start.x,
       dy = p.y - g.start.y
     if (g.node && !tree) {
-      const b = g.node
-      move((prev) => ({ ...prev, [b.item.id]: { x: b.x + dx / cam.k, y: b.y + dy / cam.k } }))
+      move((prev) => ({
+        ...prev,
+        ...Object.fromEntries(
+          (g.group ?? [])
+            .filter((b) => !options.pinned?.includes(b.item.id))
+            .map((b) => [b.item.id, { x: b.x + dx / cam.k, y: b.y + dy / cam.k }]),
+        ),
+      }))
     } else if (g.multi && !g.node) setMarquee([g.start, p])
     else change({ ...g.cam, x: g.cam.x + dx, y: g.cam.y + dy })
   }
@@ -300,6 +406,8 @@ export default function ArchitectureMap({
       y = ((e.clientY - r.top) * drawing.height) / r.height
     change({ ...cam, x: size.w / 2 - x * cam.k, y: size.h / 2 - y * cam.k })
   }
+  const cells = useMemo(() => spatial(boxes), [boxes])
+  const visible = cells(cam, size)
   const bounds = [...boxes.values()]
   const left = Math.min(0, ...bounds.map((b) => b.x - b.w / 2)),
     top = Math.min(0, ...bounds.map((b) => b.y - b.h / 2))
@@ -310,13 +418,16 @@ export default function ArchitectureMap({
       className="canvas"
       ref={ref}
       data-testid="canvas"
+      data-layout={pending ? 'pending' : 'ready'}
       style={{
         backgroundPosition: cam.x + 'px ' + cam.y + 'px',
         backgroundSize:
           Math.min(34, Math.max(14, 22 * cam.k)) + 'px ' + Math.min(34, Math.max(14, 22 * cam.k)) + 'px',
       }}
     >
+      {pending && <div className="layoutwait">Layout wird berechnet…</div>}
       <svg
+        style={pending ? { pointerEvents: 'none', opacity: 0.4 } : undefined}
         className="map"
         data-extent={[left - 35, top - 35, right - left + 70, bottom - top + 70].join(' ')}
         data-bg={bg}
@@ -356,7 +467,24 @@ export default function ArchitectureMap({
           {drawing.lines.map(({ edge: e, points }, i) => {
             const a = boxes.get(e.from)!,
               b = boxes.get(e.to)!
-            const on = highlighted.has(e.from) || highlighted.has(e.to) || options.view === 'impact'
+            const offscreen =
+              !visible.has(e.from) &&
+              !visible.has(e.to) &&
+              [
+                [1, 0],
+                [0, 1],
+              ].some(([x, y]) => {
+                const pts = [a, b, ...points]
+                const projected = pts.map((p) => x * (p.x * cam.k + cam.x) + y * (p.y * cam.k + cam.y))
+                return (
+                  Math.max(...projected) < -200 || Math.min(...projected) > x * size.w + y * size.h + 200
+                )
+              })
+            const on =
+              !!options.trace ||
+              highlighted.has(e.from) ||
+              highlighted.has(e.to) ||
+              options.view === 'impact'
             const { d, start } = connector(a, b, mode, moves[e.from] || moves[e.to] ? [] : points)
             const col = e.change
               ? diffColor[e.change]
@@ -367,7 +495,13 @@ export default function ArchitectureMap({
                   : link
             const info = `${a.item.name} → ${b.item.name} · ${e.types.map((t) => relNames[t]).join(', ')} · ${certNames[e.confidence]} · ${e.path}:${e.line}`
             return (
-              <g key={i} fill="none" stroke={col} opacity={on ? 1 : 0.86}>
+              <g
+                key={i}
+                display={offscreen ? 'none' : undefined}
+                fill="none"
+                stroke={col}
+                opacity={on ? 1 : 0.86}
+              >
                 <path
                   d={d}
                   strokeWidth={on ? 2.15 : 1.6}
@@ -396,7 +530,12 @@ export default function ArchitectureMap({
             const n = b.item,
               cat = palette[category(n)]
             const change = data.changes?.get(n.id)
-            const accent = change ? diffColor[change] : cat[dark ? 0 : 1],
+            const accent =
+                violations?.has(n.id) || data.groups.get(n.id)?.some((m) => violations?.has(m.id))
+                  ? '#ef626d'
+                  : change
+                    ? diffColor[change]
+                    : cat[dark ? 0 : 1],
               C = n.kind === 'file' ? cat[3] : kindIcons[n.kind]
             const chosen = selected.includes(n.id),
               hot = hover === n.id || adjacent.has(n.id)
@@ -410,7 +549,9 @@ export default function ArchitectureMap({
               ? { added: '+ Hinzugefügt', removed: '− Entfernt', changed: '~ Geändert' }[change]
               : tree
                 ? (metric === 'loc' ? n.end : n.cost) + (metric === 'loc' ? ' Zeilen' : ' Komplexität')
-                : sub
+                : (options.pinned?.includes(n.id) ? 'Fixiert · ' : '') +
+                  (options.detail === 'evidence' ? 'L' + n.line + ' · ' : '') +
+                  sub
             const small = tree && (b.w < 130 || b.h < 56)
             const compact = !tree && b.w < 170
             const offset = small ? 8 : compact ? 33 : 56
@@ -418,6 +559,7 @@ export default function ArchitectureMap({
               <g
                 key={n.id}
                 data-node={n.id}
+                display={visible.has(n.id) ? undefined : 'none'}
                 aria-label={n.name}
                 tabIndex={0}
                 role="button"
@@ -556,7 +698,11 @@ export default function ArchitectureMap({
             <IconButton
               title="Karte einpassen"
               onClick={() => {
-                move({})
+                move((prev) =>
+                  Object.fromEntries(
+                    Object.entries(prev).filter(([id]) => options.pinned?.includes(id)),
+                  ),
+                )
                 change(camera())
               }}
             >

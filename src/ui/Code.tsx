@@ -84,3 +84,46 @@ export default function Code({
   }, [source, line])
   return <div className="editor" ref={host} />
 }
+export function CodeDiff({
+  before,
+  after,
+  dark,
+  line,
+}: {
+  before?: Source
+  after?: Source
+  dark: boolean
+  line: number
+}) {
+  const host = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const source = (s?: Source) =>
+      monaco.editor.createModel(
+        s?.code ?? '',
+        s ? (languages[lang(s.path)] ?? lang(s.path).toLowerCase()) : 'plaintext',
+      )
+    const original = source(before),
+      modified = source(after)
+    const editor = monaco.editor.createDiffEditor(host.current!, {
+      readOnly: true,
+      originalEditable: false,
+      renderSideBySide: true,
+      useInlineViewWhenSpaceIsLimited: true,
+      automaticLayout: true,
+      theme: dark ? 'vs-dark' : 'vs',
+      fontSize: 12,
+      links: false,
+      minimap: { enabled: false },
+      ignoreTrimWhitespace: true,
+      scrollBeyondLastLine: false,
+    })
+    editor.setModel({ original, modified })
+    editor.getModifiedEditor().revealLineInCenter(line)
+    return () => {
+      editor.dispose()
+      original.dispose()
+      modified.dispose()
+    }
+  }, [before, after, dark, line])
+  return <div className="codediff" ref={host} />
+}

@@ -175,10 +175,27 @@ export async function native(c: Collector, code: string, language: string) {
                 verb &&
                 /^(get|post|patch|put|delete|route)$/.test(verb) &&
                 endpoint?.type === 'string'
-              )
-                c.ref(at.id, 'handles', quote(endpoint.text), deco.startPosition.row + 1, {
-                  label: verb.toUpperCase(),
-                })
+              ) {
+                const args = call?.childForFieldName('arguments')
+                const methods = args?.namedChildren
+                  .find(
+                    (a) =>
+                      a?.type === 'keyword_argument' && a.childForFieldName('name')?.text === 'methods',
+                  )
+                  ?.childForFieldName('value')
+                const verbs =
+                  verb === 'route'
+                    ? (methods?.namedChildren
+                        .filter((m) => m?.type === 'string')
+                        .map((m) => quote(m!.text).toUpperCase()) ?? [])
+                    : [verb.toUpperCase()]
+                at.tags = [verb === 'route' ? 'Flask · Route' : 'HTTP · ' + verb.toUpperCase()]
+                for (const label of verbs.length ? verbs : ['ANY'])
+                  c.ref(at.id, 'handles', quote(endpoint.text), deco.startPosition.row + 1, {
+                    label,
+                    router: call?.childForFieldName('function')?.text.split('.').slice(0, -1).join('.'),
+                  })
+              }
             }
         }
       } else if (
@@ -194,19 +211,39 @@ export async function native(c: Collector, code: string, language: string) {
         ].includes(t)
       ) {
         at = c.add(t === 'interface_declaration' ? 'interface' : 'class', name, line, end, owner.id)
+        if (
+          py &&
+          field('superclasses')?.namedChildren.some((sc) => sc && /^(?:Base|.*\.Model)$/.test(sc.text))
+        )
+          at.tags = ['ORM-Modell · möglich']
         if (owner.kind === 'file' && py) c.u.exports[name] = at.id
         if (field('superclasses'))
           for (const cl of field('superclasses')!.namedChildren)
             if (cl) c.ref(at.id, 'extends', cl.text, line)
       } else if (t === 'assignment' && field('left')?.type === 'identifier') {
         const variable = c.add('variable', text('left')!, line, end, owner.id)
+        if (
+          py &&
+          owner.kind === 'class' &&
+          variable.name === '__tablename__' &&
+          field('right')?.type === 'string'
+        ) {
+          const table = c.add('table', quote(field('right')!.text), line, end, owner.id, {
+            tags: ['SQLAlchemy'],
+          })
+          c.ref(owner.id, 'declares', table.id, line, { direct: true })
+        }
         if (field('right')?.type === 'call')
           c.ref(variable.id, 'data', field('right')?.childForFieldName('function')?.text || '', line)
       } else if (['call', 'call_expression', 'method_invocation', 'command'].includes(t)) {
         const fn = text('function') ?? (text('object') ? text('object') + '.' : '') + (name ?? '')
         const first = field('arguments')?.firstNamedChild
         const value = first?.type === 'string' ? quote(first.text) : ''
-        if (/^(requests|httpx|client)\.(get|put|delete|patch|post)$/.test(fn) && value)
+        if (py && /^(?:path|re_path)$/.test(fn) && first?.type === 'string') {
+          const handler = field('arguments')?.namedChildren[1]
+          const api = c.add('api', '/' + value, line, end, owner.id, { meta: 'ANY', tags: ['Django'] })
+          if (handler) c.ref(api.id, 'handles', handler.text, line, { confidence: 'likely' })
+        } else if (/^(requests|httpx|client)\.(get|put|delete|patch|post)$/.test(fn) && value)
           c.ref(at.id, 'requests', value, line, {
             label: fn.split('.')[1].toUpperCase(),
             confidence: /[{}]/.test(value) ? 'open' : undefined,

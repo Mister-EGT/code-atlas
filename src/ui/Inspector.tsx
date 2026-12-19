@@ -1,3 +1,4 @@
+import { coverage } from './coverage'
 import { useState, useMemo, type ReactNode } from 'react'
 import {
   ChevronRight,
@@ -278,6 +279,11 @@ function Dependencies({
 }
 
 export function Inspector({
+  old,
+  ruleIssues,
+  review,
+  explore,
+  flow,
   w,
   idx,
   ids,
@@ -299,7 +305,13 @@ export function Inspector({
   root: string
   toggle: (n: Item) => void
   edge: Edge | null
+  old?: Workspace
+  ruleIssues: import('../analysis/model').Finding[]
+  review: () => void
+  explore: () => void
+  flow: (d: 'origin' | 'usage') => void
 }) {
+  const [section, sectionTo] = useState('Übersicht')
   const selected = ids
     .map((id) => idx.nodes.get(id) ?? data.nodes.find((n) => n.id === id))
     .filter((n): n is Item => !!n)
@@ -314,9 +326,25 @@ export function Inspector({
   const outgoing = n ? (idx.outgoing.get(n.id) ?? []).filter((e) => e.type !== 'exports') : []
   const children = (n ? (idx.children.get(n.id) ?? []) : []).filter((c) => !c.name.startsWith('λ '))
   const issues = n
-    ? g.findings.filter((f) => f.id === n.id || (file && idx.nodes.get(f.id)?.path === n.path))
+    ? [...ruleIssues, ...g.findings].filter(
+        (f) => f.id === n.id || (file && idx.nodes.get(f.id)?.path === n.path),
+      )
     : []
   const lines = n ? (w.sources.find((s) => s.path === n.path)?.code.split('\n') ?? []) : []
+  const history = useMemo(
+    () =>
+      old && section === 'Verlauf' && n
+        ? compare(old, w).filter(
+            (c) =>
+              c.after?.id === n.id ||
+              c.before?.id === n.id ||
+              (file && (c.after?.path === n.path || c.before?.path === n.path)),
+          )
+        : [],
+    [old, w, n, section],
+  )
+  const isFlow = (e: Edge) =>
+    ['reads', 'writes', 'data', 'returns', 'requests', 'query', 'mutates', 'callback'].includes(e.type)
   const start = Math.max(0, (n?.line ?? 1) - 1)
   const inCount = new Set(incoming.map((e) => e.from)).size,
     outCount = new Set(outgoing.map((e) => e.to)).size
@@ -346,6 +374,10 @@ export function Inspector({
               </div>
             ) : null,
           )}
+          <div>
+            <dt>Profil</dt>
+            <dd>{w.graph.semantic ?? 'Standard'}</dd>
+          </div>
           <div>
             <dt>Monorepo</dt>
             <dd>{g.info.mono ? 'Indizien erkannt' : 'Keine Indizien'}</dd>
@@ -377,7 +409,18 @@ export function Inspector({
                 {relNames[edge.type]}
               </div>
               <p>
-                {certNames[edge.confidence]} {edge.label && ' · ' + edge.label}
+                {certNames[edge.confidence]}
+                {edge.evidence &&
+                  ' · ' +
+                    {
+                      syntax: 'Syntax',
+                      lexical: 'Lexikalisch',
+                      typescript: 'TypeScript',
+                      resolver: 'Modulauflösung',
+                      heuristic: 'Heuristik',
+                      projection: 'Bündel',
+                    }[edge.evidence]}{' '}
+                {edge.label && ' · ' + edge.label}
               </p>
               {'count' in edge && Number(edge.count) > 1 && (
                 <p>{String(edge.count)} zusammengefasste Beziehungen. Gezeigt wird der erste Beleg.</p>
@@ -416,7 +459,11 @@ export function Inspector({
               </button>
             </div>
             <Section title={n.id.startsWith('segment:') ? 'Symbole' : 'Dateien'}>
-              <Rows items={data.groups.get(n.id) || []} nav={nav} />
+              <Rows
+                items={data.groups.get(n.id) || []}
+                nav={nav}
+                select={(m) => (m.kind === 'folder' ? toggle(m) : nav.pick(m))}
+              />
             </Section>
           </>
         ) : (
@@ -430,7 +477,11 @@ export function Inspector({
                   <h2>{n.name}</h2>
                   <small>
                     {file ? lang(n.path) : kindNames[n.kind]}
-                    {file ? ' · Datei' : n.exported ? ' · Export' : ''}
+                    {file
+                      ? ' · ' + (n.coverage ? coverage[n.coverage] : 'Datei')
+                      : n.exported
+                        ? ' · Export'
+                        : ''}
                   </small>
                 </div>
               </div>
@@ -454,6 +505,30 @@ export function Inspector({
               </div>
               {n.doc && <p>{n.doc}</p>}
               {n.meta && <p>{n.meta}</p>}
+
+              {!!n.tags?.length && <p>{n.tags.join(' · ')}</p>}
+              {n.typeInfo && <pre>{n.typeInfo}</pre>}
+              {n.endpoint && (
+                <>
+                  <p>
+                    {[
+                      n.endpoint.application,
+                      n.endpoint.router,
+                      n.endpoint.host,
+                      n.endpoint.method,
+                      n.endpoint.version,
+                      ...n.endpoint.parameters,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                  {!!n.endpoint.candidates?.length && (
+                    <Section title="Mögliche Zuordnungen">
+                      <Rows items={n.endpoint.candidates.map((id) => idx.nodes.get(id)!)} nav={nav} />
+                    </Section>
+                  )}
+                </>
+              )}
               {(n.params !== undefined || n.returns || n.shape) && (
                 <div className="signature">
                   {n.params !== undefined ? n.name + '(' + n.params + ')' : ''}
@@ -462,91 +537,156 @@ export function Inspector({
                 </div>
               )}
             </div>
-            {view === 'impact' && (
-              <Section title="Betroffene Elemente" count={hits.length}>
-                {(['Direkt', 'Indirekt', 'Möglich'] as const).map((name, i) => {
-                  const group = hits.filter((h) =>
-                    i === 2 ? h.possible : !h.possible && (i === 0 ? h.depth === 1 : h.depth > 1),
-                  )
-                  return group.length ? (
-                    <div key={i}>
-                      <div className="subtitle">
-                        {name} · {group.length}
-                      </div>
-                      <Rows items={group.map((h) => idx.nodes.get(h.id)!)} nav={nav} />
-                    </div>
-                  ) : null
-                })}
-                {!hits.length && <p>Keine eingehenden Abhängigkeiten ermittelt.</p>}
-              </Section>
-            )}
-            <Section title="Metriken">
-              <div className="metrics">
-                {[
-                  [n.end - n.line + 1, 'Zeilen'],
-                  [n.cost, 'Komplexität'],
-                  [inCount, 'Fan-in'],
-                  [outCount, 'Fan-out'],
-                ].map(([value, label]) => (
-                  <div
-                    key={label}
-                    title={
-                      label === 'Komplexität'
-                        ? 'Summe der zyklomatischen Komplexität erkannter Funktionen'
-                        : String(label)
-                    }
-                  >
-                    <b>{value}</b>
-                    <small>{label}</small>
-                  </div>
-                ))}
-              </div>
-            </Section>
-            {children.length > 0 && (
-              <Section title={file ? 'Symbole' : 'Enthält'} count={children.length}>
-                <Rows items={children} nav={nav} />
-              </Section>
-            )}
-            {n.parent && (
-              <Section title="Zugehörigkeit">
-                <Rows items={[idx.nodes.get(n.parent)!]} nav={nav} />
-              </Section>
-            )}
-            {incoming.length > 0 && (
-              <Section title="Eingehend" count={incoming.length}>
-                <Dependencies edges={incoming} idx={idx} incoming nav={nav} />
-              </Section>
-            )}
-            {outgoing.length > 0 && (
-              <Section title="Ausgehend" count={outgoing.length}>
-                <Dependencies edges={outgoing} idx={idx} incoming={false} nav={nav} />
-              </Section>
-            )}
-            {issues.length > 0 && (
-              <Section title="Hinweise" count={issues.length}>
-                {issues.slice(0, 12).map((f, i) => (
-                  <button
-                    className="issue"
-                    title={f.detail}
-                    onClick={() => nav.code(idx.nodes.get(f.id)!, f.line)}
-                    key={i}
-                  >
-                    <TriangleAlert />
-                    {f.title} · L{f.line}
+            <div className="inspecttabs">
+              {['Übersicht', 'Bezüge', 'Daten', 'Verlauf'].map((label) => (
+                <button key={label} aria-pressed={section === label} onClick={() => sectionTo(label)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {section === 'Bezüge' ? (
+              <>
+                <Section title="Definition">
+                  <button className="path" onClick={() => nav.code(n)}>
+                    {n.qualified || n.name} · L{n.line}
                   </button>
+                  <button className="secondary" onClick={explore}>
+                    Verbindung suchen
+                  </button>
+                </Section>
+                <Section title="Referenzen" count={incoming.length}>
+                  <Dependencies edges={incoming} idx={idx} incoming nav={nav} />
+                </Section>
+                <Section title="Abhängigkeiten" count={outgoing.length}>
+                  <Dependencies edges={outgoing} idx={idx} incoming={false} nav={nav} />
+                </Section>
+              </>
+            ) : section === 'Daten' ? (
+              <>
+                <Section title="Datenfluss">
+                  <div className="iactions">
+                    <button className="secondary" onClick={() => flow('origin')}>
+                      Herkunft
+                    </button>
+                    <button className="secondary" onClick={() => flow('usage')}>
+                      Weitergabe
+                    </button>
+                  </div>
+                  <p>Statische Wertbezüge. Schreibzugriffe laufen in umgekehrter Richtung.</p>
+                </Section>
+                <Section title="Eingehend" count={incoming.filter(isFlow).length}>
+                  <Dependencies edges={incoming.filter(isFlow)} idx={idx} incoming nav={nav} />
+                </Section>
+                <Section title="Ausgehend" count={outgoing.filter(isFlow).length}>
+                  <Dependencies edges={outgoing.filter(isFlow)} idx={idx} incoming={false} nav={nav} />
+                </Section>
+              </>
+            ) : section === 'Verlauf' ? (
+              <Section title="Versionsvergleich">
+                <button className="secondary" onClick={review}>
+                  {old ? 'Bericht & Diff' : 'Snapshots öffnen'}
+                </button>
+                {old && (
+                  <p>
+                    Basis · {old.name} · {new Date(old.date).toLocaleString('de-DE')}
+                  </p>
+                )}
+                {old && !history.length && <p>Keine strukturelle Änderung erkannt.</p>}
+                {history.map((h, i) => (
+                  <p key={i}>
+                    {h.label} · {h.detail}
+                  </p>
                 ))}
               </Section>
+            ) : (
+              <>
+                {view === 'impact' && (
+                  <Section title="Betroffene Elemente" count={hits.length}>
+                    {(['Direkt', 'Indirekt', 'Möglich'] as const).map((name, i) => {
+                      const group = hits.filter((h) =>
+                        i === 2 ? h.possible : !h.possible && (i === 0 ? h.depth === 1 : h.depth > 1),
+                      )
+                      return group.length ? (
+                        <div key={i}>
+                          <div className="subtitle">
+                            {name} · {group.length}
+                          </div>
+                          <Rows items={group.map((h) => idx.nodes.get(h.id)!)} nav={nav} />
+                        </div>
+                      ) : null
+                    })}
+                    {!hits.length && <p>Keine eingehenden Abhängigkeiten ermittelt.</p>}
+                  </Section>
+                )}
+                <Section title="Metriken">
+                  <div className="metrics">
+                    {[
+                      [n.end - n.line + 1, 'Zeilen'],
+                      [n.cost, 'Komplexität'],
+                      [inCount, 'Fan-in'],
+                      [outCount, 'Fan-out'],
+                    ].map(([value, label]) => (
+                      <div
+                        key={label}
+                        title={
+                          label === 'Komplexität'
+                            ? 'Summe der zyklomatischen Komplexität erkannter Funktionen'
+                            : String(label)
+                        }
+                      >
+                        <b>{value}</b>
+                        <small>{label}</small>
+                      </div>
+                    ))}
+                  </div>
+                </Section>
+                {children.length > 0 && (
+                  <Section title={file ? 'Symbole' : 'Enthält'} count={children.length}>
+                    <Rows items={children} nav={nav} />
+                  </Section>
+                )}
+                {n.parent && (
+                  <Section title="Zugehörigkeit">
+                    <Rows items={[idx.nodes.get(n.parent)!]} nav={nav} />
+                  </Section>
+                )}
+                {incoming.length > 0 && (
+                  <Section title="Eingehend" count={incoming.length}>
+                    <Dependencies edges={incoming} idx={idx} incoming nav={nav} />
+                  </Section>
+                )}
+                {outgoing.length > 0 && (
+                  <Section title="Ausgehend" count={outgoing.length}>
+                    <Dependencies edges={outgoing} idx={idx} incoming={false} nav={nav} />
+                  </Section>
+                )}
+                {issues.length > 0 && (
+                  <Section title="Hinweise" count={issues.length}>
+                    {issues.slice(0, 12).map((f, i) => (
+                      <button
+                        className="issue"
+                        title={f.detail}
+                        onClick={() => nav.code(idx.nodes.get(f.id)!, f.line)}
+                        key={i}
+                      >
+                        <TriangleAlert />
+                        {f.title} · L{f.line}
+                      </button>
+                    ))}
+                  </Section>
+                )}
+                <Section title="Codevorschau">
+                  <button className="snippet" onClick={() => nav.code(n)}>
+                    {lines.slice(start, Math.min(n.end, start + 7)).map((l, i) => (
+                      <span key={i}>
+                        <i>{i + start + 1}</i>
+                        {l || ' '}
+                      </span>
+                    ))}
+                  </button>
+                </Section>
+              </>
             )}
-            <Section title="Codevorschau">
-              <button className="snippet" onClick={() => nav.code(n)}>
-                {lines.slice(start, Math.min(n.end, start + 7)).map((l, i) => (
-                  <span key={i}>
-                    <i>{i + start + 1}</i>
-                    {l || ' '}
-                  </span>
-                ))}
-              </button>
-            </Section>
           </>
         )}
       </div>
@@ -646,8 +786,8 @@ export function Bottom({
           </p>
           <p>
             {w.elapsed} ms Analyse inkl. Import · {renderMs} ms Darstellung · {w.cached} Cache-Treffer ·{' '}
-            {w.incremental ?? 0} Teilanalysen · {w.skipped || 0} übersprungen ·{' '}
-            {g.info.mono ? 'Monorepo-Indizien' : 'Kein Monorepo erkannt'}
+            {w.graph.reused ?? 0} wiederverwendete Verknüpfungen · {w.incremental ?? 0} Teilanalysen ·{' '}
+            {w.skipped || 0} übersprungen · {g.info.mono ? 'Monorepo-Indizien' : 'Kein Monorepo erkannt'}
           </p>
           <Virtual
             height={32}

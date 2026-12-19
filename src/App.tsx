@@ -1,14 +1,7 @@
+import { lazy, Suspense, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import {
-  lazy,
-  Suspense,
-  useEffect,
-  useRef,
-  useMemo,
-  useState,
-  type CSSProperties,
-  type PointerEvent as Ptr,
-} from 'react'
-import {
+  Waypoints,
+  Columns2,
   PanelLeft,
   PanelRight,
   ChevronDown,
@@ -37,90 +30,91 @@ import {
   CircleHelp,
   Box,
 } from 'lucide-react'
+
+import { levels as details } from './graph/clusters'
+import { useTabs, first } from './ui/useTabs'
+import { query, check } from './analysis/explorer'
 import { demo } from './demo'
-import { analyze } from './analysis/pipeline'
-import { store, type Workspace } from './storage/db'
-import type { Request, Imported } from './storage/import'
-import { base, indexGraph, type Item, type Edge } from './analysis/model'
-import {
-  views,
-  project,
-  diffGraph,
-  initial,
-  type View,
-  type Options,
-  type Detail,
-} from './graph/project'
+import { usePanels } from './ui/usePanels'
+import { useProject } from './ui/useProject'
+
+import { useNavigation } from './ui/useNavigation'
+import { indexGraph, kindNames, type Kind } from './analysis/model'
+import { views, project, diffGraph, initial, type Detail } from './graph/project'
 import { layouts, type Layout } from './graph/layout'
 import ArchitectureMap from './ui/Map'
-import { Modal, Glyph as FocusIcon, IconButton, icons, palette, category, type Nav } from './ui/common'
-import { Inspector, NavRail, Bottom, type Panel } from './ui/Inspector'
-import {
-  ImportDialog,
-  Workspaces,
-  Filters,
-  Find,
-  ExportDialog,
-  Assistant,
-  type Dialog,
-  type Action,
-} from './ui/Dialogs'
+import { Modal, Glyph as FocusIcon, IconButton, icons, palette, category } from './ui/common'
+import { Inspector, NavRail, Bottom } from './ui/Inspector'
+import type { Dialog, Action } from './ui/Dialogs'
+import { DialogHost } from './ui/DialogHost'
+import { actions } from './ui/actions'
 const Editor = lazy(() => import('./ui/Code'))
-type Tab = {
-  id: string
-  name: string
-  view?: View
-  path?: string
-  line?: number
-  old?: boolean
-  root?: string
-}
 type Menu = { x: number; y: number; actions: Action[] }
-const first: Tab = { id: 'architecture', name: views.architecture, view: 'architecture' }
-const details = { modules: 'Module', files: 'Dateien', symbols: 'Symbole' }
 const short = (v: string) => v.replaceAll('Ctrl', 'Strg')
-const sizeFromStorage = (key: string, value: number) =>
-  Number(localStorage.getItem('size-' + key)) || value
 export default function App() {
-  const [w, setW] = useState<Workspace>(),
-    [old, setOld] = useState<Workspace>()
+  const [floating, float] = useState(false)
   const [dark, setDark] = useState(() => localStorage.getItem('theme') !== 'light')
   const [dialog, open] = useState<Dialog | null>(null),
     [menu, setMenu] = useState<Menu | null>(null)
-  const [progress, setProgress] = useState<{ value: number; stage: string; path: string } | null>(null)
-  const [renderMs, setRenderMs] = useState(0)
-  const commitAt = useRef(0)
-  const [error, setError] = useState(''),
-    [notice, say] = useState('')
-  const abort = useRef<AbortController | null>(null)
-  const replacement = useRef<HTMLInputElement>(null)
-  const replacePath = useRef('')
-  const [quick, setQuick] = useState(false)
-  const [small, setSmall] = useState(innerWidth <= 1050)
-  const [left, L] = useState(innerWidth > 1050),
-    [right, R] = useState(innerWidth > 1050)
-  const [full, F] = useState(false),
-    [tab, B] = useState<Panel | null>(null)
-  const [widths, width] = useState({
-    left: sizeFromStorage('left', 226),
-    right: sizeFromStorage('right', 296),
-    bottom: sizeFromStorage('bottom', 220),
-  })
-  const [opt, setOpt] = useState<Options>(initial),
-    [auto, setAuto] = useState(true)
-  const [mode, setMode] = useState<Layout>('TB'),
-    [metric, setMetric] = useState<'loc' | 'cost'>('loc')
-  const [current, activate] = useState(first.id),
-    [tabs, setTabs] = useState<Tab[]>([first])
-  const [ids, select] = useState<string[]>([]),
-    [center, setCenter] = useState(''),
-    [edge, setEdge] = useState<Edge | null>(null),
-    [codeLine, lineNumber] = useState(1)
+  const panels = usePanels()
+  const { quick, setQuick, small, left, L, right, R, full, F, tab, B, widths, drag } = panels
+  const tabsState = useTabs()
+  const {
+    opt,
+    setOpt,
+    auto,
+    setAuto,
+    mode,
+    setMode,
+    metric,
+    setMetric,
+    current,
+    tabs,
+    ids,
+    select,
+    center,
+    edge,
+    setEdge,
+    codeLine,
+    lineNumber,
+    active,
+    setOptions,
+    setActive,
+    drop,
+    checkpoint,
+    back,
+    canBack,
+    split,
+    setSplit,
+  } = tabsState
   const close = () => open(null)
-  const active = tabs.find((t) => t.id === current) ?? first
+  const projectState = useProject(tabsState, panels, close, () => show('architecture'))
+  const {
+    w,
+    old,
+    load,
+    save,
+    progress,
+    renderMs,
+    error,
+    setError,
+    notice,
+    abort,
+    setProgress,
+    replacement,
+    updateFile,
+    rules,
+  } = projectState
+
   const codeMode = !!active.path
   const idx = useMemo(() => (w ? indexGraph(w.graph) : null), [w])
-  const diff = !!old && tab === 'compare' && opt.view === 'architecture' && opt.detail === 'files'
+  const issues = useMemo(() => (w && idx ? check(w.graph, idx, rules) : []), [w, idx, rules])
+  const violations = useMemo(
+    () => new Set(issues.flatMap((f) => [f.id, idx?.nodes.get(f.id)?.path ?? ''])),
+    [issues, idx],
+  )
+  const diff =
+    !opt.subset && !!old && tab === 'compare' && opt.view === 'architecture' && opt.detail === 'files'
   const visual = useMemo(
     () => (w && idx ? (diff && old ? diffGraph(w, old, opt) : project(w.graph, idx, opt)) : null),
     [w, idx, opt, old, diff],
@@ -133,119 +127,7 @@ export default function App() {
     [w],
   )
   const groups = useMemo(() => [...new Set(visual?.nodes.map(category))], [visual])
-  const setOptions = (o: Partial<Options>) => setOpt((p) => ({ ...p, ...o }))
-  function initialize(work: Workspace) {
-    commitAt.current = performance.now()
-    setQuick(false)
-    setW(work)
-    setOld(undefined)
-    setTabs([first])
-    activate(first.id)
-    B(null)
-    setEdge(null)
-    close()
-    setError('')
-    const picked =
-      work.preferences?.selected ||
-      work.sources.find((f) => f.path === 'src/store/cartStore.ts')?.path ||
-      work.graph.info.entries[0] ||
-      work.sources[0].path
-    const has = work.graph.items.some((n) => n.id === picked)
-    select(has ? [picked] : [])
-    const level: Detail =
-      work.sources.length > 65 ? 'modules' : work.sources.length === 1 ? 'symbols' : 'files'
-    setOpt({
-      ...initial,
-      focus: picked,
-      detail: level,
-      ...(work.preferences?.opt ? JSON.parse(work.preferences.opt) : {}),
-      view: 'architecture',
-    })
-    setMode((work.preferences?.mode as Layout) || 'TB')
-    setAuto(true)
-    if (small) {
-      L(false)
-      R(false)
-    }
-  }
-  async function load(input: Request | Imported, compare = false, previous?: Workspace) {
-    abort.current?.abort()
-    const ac = new AbortController()
-    abort.current = ac
-    close()
-    setError('')
-    try {
-      const work = await analyze(input, ac.signal, (value, stage, path) => {
-        if (!ac.signal.aborted) setProgress({ value, stage, path })
-      })
-      if (ac.signal.aborted) return
-      if (compare) {
-        show('architecture')
-        setOptions({ detail: 'files', folder: '', expanded: [] })
-        setOld(work)
-        B('compare')
-        setTabs((list) => list.filter((t) => !t.old))
-        if (active.old) activate(first.id)
-      } else {
-        initialize(work)
-        localStorage.removeItem('last')
-        if (previous) {
-          setOld(previous)
-          B('compare')
-          setOptions({ detail: 'files', focus: replacePath.current, isolates: true })
-          select([replacePath.current])
-        }
-      }
-    } catch (e) {
-      if (!ac.signal.aborted) {
-        setError(e instanceof Error ? e.message : String(e))
-        ac.abort()
-      }
-    } finally {
-      if (abort.current === ac) setProgress(null)
-    }
-  }
-  useEffect(() => {
-    let alive = true
-    const key = localStorage.getItem('last')
-    if (key)
-      store
-        .read(key)
-        .then((p) => {
-          if (alive) p ? initialize(p) : void load(demo)
-        })
-        .catch(() => {
-          if (alive) void load(demo)
-        })
-    else void load(demo)
-    return () => {
-      alive = false
-      abort.current?.abort()
-    }
-  }, [])
-  useEffect(() => {
-    if (!w) return
-    const start = commitAt.current
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        if (start === commitAt.current) {
-          const duration = Math.round(performance.now() - start)
-          setRenderMs(duration)
-          document.documentElement.dataset.render = JSON.stringify({
-            name: w.name,
-            analysis: w.elapsed,
-            render: duration,
-            cached: w.cached,
-            incremental: w.incremental ?? 0,
-            files: w.sources.length,
-            items: w.graph.items.length,
-            edges: w.graph.edges.length,
-          })
-        }
-      })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [w])
+  const snippet = w?.sources.find((s) => s.path === node?.path)
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     localStorage.setItem('theme', dark ? 'dark' : 'light')
@@ -254,22 +136,6 @@ export default function App() {
       ?.setAttribute('content', dark ? '#15171d' : '#ffffff')
   }, [dark])
   useEffect(() => {
-    function resize() {
-      const s = innerWidth <= 1050
-      if (s !== small) {
-        setSmall(s)
-        L(!s)
-        R(!s)
-      }
-    }
-    addEventListener('resize', resize)
-    return () => removeEventListener('resize', resize)
-  }, [small])
-  useEffect(() => {
-    const timer = setTimeout(() => say(''), 3500)
-    return () => clearTimeout(timer)
-  }, [notice])
-  useEffect(() => {
     if (!menu) return
     const away = (e: PointerEvent) => {
       if (!(e.target as Element).closest('.popup')) setMenu(null)
@@ -277,285 +143,22 @@ export default function App() {
     addEventListener('pointerdown', away)
     return () => removeEventListener('pointerdown', away)
   }, [menu])
-  const setActive = (t: Tab) => {
-    activate(t.id)
-    setEdge(null)
-    if (t.view) setOptions({ view: t.view, impactRoot: t.root || opt.impactRoot })
-    else if (t.path && !t.old) {
-      select([t.path])
-      setOptions({ focus: t.path })
-    }
-  }
-  const addTab = (t: Tab) => {
-    setTabs((ts) =>
-      ts.some((x) => x.id === t.id) ? ts.map((x) => (x.id === t.id ? t : x)) : [...ts, t],
-    )
-    setActive(t)
-    requestAnimationFrame(() =>
-      document.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
-    )
-  }
-  const drop = (t: Tab) => {
-    const list = tabs.filter((x) => x.id !== t.id)
-    setTabs(list)
-    if (current === t.id) setActive(list.at(-1) ?? first)
-  }
-  const show = (v: View, root?: string) => {
-    if (v === 'impact' && !root && !opt.impactRoot) return
-    addTab({ id: v, name: views[v], view: v, root: root || opt.impactRoot })
-    if (small) {
-      L(false)
-      R(false)
-      setQuick(false)
-    }
-  }
-  const choose = (n: Item, add = false, locate = false) => {
-    if (visual?.changes?.get(n.id) === 'removed') {
-      code(n, n.line, true)
-      return
-    }
-    setEdge(null)
-    select((prev) =>
-      add ? (prev.includes(n.id) ? prev.filter((i) => i !== n.id) : [...prev, n.id]) : [n.id],
-    )
-    if (opt.focus !== n.id) setOptions({ focus: n.id })
-    if (locate) setCenter(n.id + '\0' + performance.now())
-    if (small && !add && !locate) setQuick(true)
-    if (!full && !add && (!small || locate)) {
-      R(true)
-      if (small) L(false)
-    }
-  }
-  const pick = (n: Item) => {
-    if (codeMode || !visual?.nodes.some((v) => v.id === n.id)) {
-      const special: Partial<Record<Item['kind'], View>> = {
-        package: 'dependencies',
-        table: 'database',
-        api: 'api',
-        event: 'events',
-        selector: 'css',
-        property: 'css',
-        media: 'css',
-        unknown: 'calls',
-      }
-      const v = special[n.kind] || 'architecture'
-      show(v)
-      if (v === 'architecture')
-        setOptions({
-          detail: n.kind === 'file' ? 'files' : 'symbols',
-          isolates: true,
-          expanded: n.kind === 'file' ? [] : [n.path],
-          folder: '',
-          hidden: [],
-          relations: [],
-          cert: [],
-        })
-    }
-    choose(n, false, true)
-  }
-  const code = (n: Item, line = n.line, previous = false) => {
-    addTab({
-      id: (previous ? 'old:' : 'code:') + n.path,
-      name: (previous ? 'Basis · ' : '') + base(n.path),
-      path: n.path,
-      line,
-      old: previous,
-    })
-    lineNumber(line)
-    if (!previous) select([n.id])
-    if (small) {
-      L(false)
-      R(false)
-    }
-  }
-  const impact = (n: Item) => {
-    if (n.kind === 'folder') {
-      toggle(n)
-      return
-    }
-    show('impact', n.id)
-    choose(n)
-  }
-  const toggle = (n: Item) => {
-    if (visual?.changes?.get(n.id) === 'removed') {
-      code(n, n.line, true)
-      return
-    }
-    if (n.id.startsWith('segment:')) {
-      setOptions({ expanded: [n.id], focus: '' })
-      select([])
-      if (small) R(false)
-      return
-    }
-    if (n.kind === 'folder' || (n.kind === 'file' && opt.view === 'architecture')) {
-      const open =
-        opt.expanded.includes(n.id) ||
-        (opt.detail === 'symbols' &&
-          n.kind === 'file' &&
-          visual?.nodes.some((child) => child.path === n.path && child.parent))
-      setOptions({
-        expanded: open ? opt.expanded.filter((x) => x !== n.id) : [...opt.expanded, n.id],
-        focus: n.id,
-        detail: n.kind === 'file' && opt.detail === 'symbols' ? 'files' : opt.detail,
-      })
-      if (n.kind === 'folder') {
-        select([])
-        if (small) R(false)
-      }
-    } else code(n)
-  }
-  async function updateFile(f: File) {
-    if (!w || !replacePath.current) return
-    if (f.size > 16 * 1024 * 1024) {
-      setError('Die einzelne Datei überschreitet 16 MiB.')
-      return
-    }
-    try {
-      const code = (await f.text()).replace(/\r\n?/g, '\n')
-      if (code.includes('\0')) throw Error('Binärdatei erkannt.')
-      const path = replacePath.current
-      const sources = w.sources.map((s) => (s.path === path ? { path, code } : s))
-      await load({ name: w.name, sources, skipped: w.skipped || 0 }, false, w)
-    } catch (e) {
-      setError(String(e))
-    }
-  }
-  const nav: Nav = {
-    pick,
-    code,
-    impact,
-    context: (n, x, y) => {
-      if (visual?.changes?.get(n.id) === 'removed') {
-        setMenu({ x, y, actions: [{ label: 'Basisversion öffnen', run: () => code(n, n.line, true) }] })
-        return
-      }
-      const actions: Action[] =
-        n.kind === 'folder'
-          ? [{ label: 'Modul öffnen', run: () => toggle(n) }]
-          : [
-              {
-                label: 'Im Inspektor ansehen',
-                run: () => {
-                  choose(n, false, true)
-                  F(false)
-                  R(true)
-                },
-              },
-              { label: 'Quellcode öffnen', run: () => code(n) },
-              { label: 'Auswirkungen analysieren', run: () => impact(n) },
-              ...(n.kind === 'file' && opt.view === 'architecture'
-                ? [
-                    {
-                      label: opt.expanded.includes(n.id) ? 'Datei einklappen' : 'Symbole einblenden',
-                      run: () => toggle(n),
-                    },
-                  ]
-                : []),
-              { label: 'Zu Auswahl hinzufügen / entfernen', run: () => choose(n, true) },
-              ...(n.kind === 'file'
-                ? [
-                    {
-                      label: 'Datei im Projekt aktualisieren',
-                      run: () => {
-                        replacePath.current = n.path
-                        replacement.current?.click()
-                      },
-                    },
-                  ]
-                : []),
-              {
-                label: 'Pfad kopieren',
-                run: () =>
-                  void navigator.clipboard
-                    .writeText(n.path)
-                    .then(() => say('Pfad kopiert'))
-                    .catch(() => setError(n.path)),
-              },
-            ]
-      setMenu({ x, y, actions })
-    },
-  }
-  const save = async () => {
-    if (!w) return
-    const work = { ...w, preferences: { selected, mode, opt: JSON.stringify(opt) } }
-    try {
-      await store.save(work)
-      localStorage.setItem('last', w.key)
-      close()
-      say('Arbeitsbereich lokal gespeichert.')
-    } catch (e) {
-      setError('Speichern fehlgeschlagen. ' + String(e))
-    }
-  }
-  function drag(which: keyof typeof widths, e: Ptr<HTMLDivElement>) {
-    e.preventDefault()
-    const min = which === 'bottom' ? 125 : which === 'left' ? 180 : 252
-    const max =
-      which === 'bottom'
-        ? innerHeight * 0.63
-        : which === 'left'
-          ? Math.min(390, innerWidth * 0.3)
-          : Math.min(510, innerWidth * 0.39)
-    const change = (p: PointerEvent) => {
-      const delta =
-        which === 'bottom'
-          ? e.clientY - p.clientY
-          : (p.clientX - e.clientX) * (which === 'left' ? 1 : -1)
-      const v = Math.max(min, Math.min(max, widths[which] + delta))
-      width({ ...widths, [which]: v })
-      localStorage.setItem('size-' + which, String(v))
-    }
-    const end = () => {
-      removeEventListener('pointermove', change)
-      removeEventListener('pointerup', end)
-      removeEventListener('pointercancel', end)
-    }
-    addEventListener('pointermove', change)
-    addEventListener('pointerup', end)
-    addEventListener('pointercancel', end)
-  }
-  const reset = () => {
-    show('architecture')
-    setOpt({
-      ...initial,
-      focus: selected,
-      detail: w && w.sources.length > 65 ? 'modules' : 'files',
-      isolates: true,
-    })
-    setMode('TB')
-    setAuto(true)
-  }
-  const commands: Action[] = [
-    { label: 'Projekt importieren', key: 'Ctrl+O', run: () => open('import') },
-    { label: 'Projekt durchsuchen', key: 'Ctrl+K', run: () => open('search') },
-    { label: 'Arbeitsbereich speichern', key: 'Ctrl+S', run: save },
-    { label: 'Arbeitsbereiche öffnen', run: () => open('workspaces') },
-    { label: 'Version vergleichen', run: () => open('compare') },
-    {
-      label: 'Exportieren',
-      run: () => {
-        if (codeMode) show(opt.view)
-        open('export')
-      },
-    },
-    { label: 'KI-Assistent', run: () => open('assistant') },
-    { label: 'Karte zurücksetzen', run: reset },
-    { label: dark ? 'Helles Design' : 'Dunkles Design', run: () => setDark(!dark) },
-    { label: 'Vollbild umschalten', key: 'F', run: () => F(!full) },
-    {
-      label: 'Projektprofil',
-      run: () => {
-        select([])
-        setEdge(null)
-        R(true)
-        F(false)
-      },
-    },
-    ...Object.entries(views)
-      .filter(([k]) => k !== 'impact')
-      .map(([k, v]) => ({ label: v, run: () => show(k as View) })),
-    { label: 'Bedienung und Tastatur', key: '?', run: () => open('help') },
-  ]
+  const navigation = useNavigation(tabsState, panels, projectState, visual, idx, open, setMenu)
+  const { show, code, choose, toggle, nav, reset, subset, pick } = navigation
+  const { tools, commands } = actions({
+    tabs: tabsState,
+    panel: panels,
+    project: projectState,
+    navigation,
+    idx,
+    visual,
+    issues,
+    open,
+    floating,
+    float,
+    dark,
+    setDark,
+  })
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (dialog || progress || error) return
@@ -628,6 +231,7 @@ export default function App() {
     '--inspect': widths.right + 'px',
     '--bottom': widths.bottom + 'px',
   } as CSSProperties
+
   const viewActions = commands.filter((a) => Object.values(views).includes(a.label as never))
   return (
     <div id="shell" className={full ? 'full' : ''} style={css}>
@@ -750,6 +354,11 @@ export default function App() {
                 >
                   <PanelLeft />
                 </IconButton>
+                {canBack && (
+                  <IconButton title="Navigation zurück" onClick={back}>
+                    <ArrowLeft />
+                  </IconButton>
+                )}
                 <div className="tabs">
                   {tabs.map((t) => {
                     const C = t.view ? icons[t.view] : FileCode2
@@ -769,6 +378,30 @@ export default function App() {
                   })}
                   {pop('Neue Ansicht', <Plus />, viewActions)}
                 </div>
+                {old && (
+                  <button className="tool diffbtn" onClick={() => open('report')}>
+                    Diff
+                  </button>
+                )}
+                {!codeMode && (
+                  <IconButton
+                    title="Geteilte Ansicht"
+                    aria-pressed={split}
+                    onClick={() => setSplit(!split)}
+                  >
+                    <Columns2 />
+                  </IconButton>
+                )}
+                <button
+                  title="Analysewerkzeuge"
+                  aria-label="Analysewerkzeuge"
+                  className="tool explorer"
+                  onClick={(e) => pickMenu(e.currentTarget, tools)}
+                >
+                  <Waypoints />
+                  <span>Werkzeuge</span>
+                  <ChevronDown />
+                </button>
                 <IconButton
                   title="Inspektor"
                   onClick={() => {
@@ -843,7 +476,55 @@ export default function App() {
                         Abschnitte
                       </button>
                     )}
-                  {opt.view === 'architecture' && (
+                  {diff && (
+                    <select
+                      aria-label="Vergleichsebene"
+                      className="difflevel"
+                      value={opt.diffKind ?? 'file'}
+                      onChange={(e) => {
+                        checkpoint()
+                        select([])
+                        setEdge(null)
+                        setOptions({ diffKind: e.target.value as Kind | 'all', drill: undefined })
+                      }}
+                    >
+                      <option value="file">Dateivergleich</option>
+                      <option value="all">Alle Änderungen</option>
+                      {Object.entries(kindNames)
+                        .filter(([k]) =>
+                          [
+                            'class',
+                            'function',
+                            'component',
+                            'method',
+                            'api',
+                            'variable',
+                            'table',
+                            'interface',
+                            'package',
+                            'selector',
+                          ].includes(k),
+                        )
+                        .map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                  {(opt.drill || opt.subset) && (
+                    <button
+                      className="tool"
+                      onClick={() => {
+                        checkpoint()
+                        setOpt({ ...initial, isolates: true })
+                      }}
+                    >
+                      <ArrowLeft />
+                      Gesamtkarte
+                    </button>
+                  )}
+                  {opt.view === 'architecture' && !diff && !opt.subset && !opt.drill && (
                     <button
                       className="tool"
                       title="Detailebene"
@@ -856,7 +537,8 @@ export default function App() {
                           ...Object.entries(details).map(([v, label]) => ({
                             label: label + (opt.detail === v ? ' ✓' : ''),
                             run: () => {
-                              setOptions({ detail: v as Detail, expanded: [] })
+                              checkpoint()
+                              setOptions({ detail: v as Detail, expanded: [], drill: undefined })
                               setAuto(false)
                             },
                           })),
@@ -911,39 +593,85 @@ export default function App() {
                     </IconButton>
                   )}
                 </div>
-                <ArchitectureMap
-                  data={visual}
-                  options={opt}
-                  mode={mode}
-                  metric={metric}
-                  nav={nav}
-                  dark={dark}
-                  selected={ids}
-                  select={choose}
-                  multi={(items) => {
-                    select(items)
-                    setEdge(null)
-                    if (!items.length && small) R(false)
-                  }}
-                  toggle={toggle}
-                  semantic={(detail) => setOptions({ detail, expanded: [] })}
-                  auto={auto}
-                  full={full}
-                  maximize={() => F(!full)}
-                  reset={reset}
-                  center={center}
-                  edgeInfo={(e) => {
-                    if ('change' in e && e.change === 'removed') {
-                      const past = old?.graph.items.find((n) => n.id === e.path)
-                      if (past) code(past, e.line, true)
-                      return
-                    }
-                    setEdge(e)
-                    select([])
-                    R(true)
-                    F(false)
-                  }}
-                />
+                <div className={'mapsplit' + (split ? ' splitview' : '')}>
+                  <ArchitectureMap
+                    key={w.key + current}
+                    storageKey={'map:1.1:' + w.name + ':' + current}
+                    violations={violations}
+                    data={visual}
+                    options={opt}
+                    mode={mode}
+                    metric={metric}
+                    nav={nav}
+                    dark={dark}
+                    selected={ids}
+                    select={choose}
+                    multi={(items) => {
+                      select(items)
+                      setEdge(null)
+                      if (!items.length && small) R(false)
+                    }}
+                    toggle={toggle}
+                    semantic={(detail, focus) => {
+                      checkpoint()
+                      setOptions({ detail, focus: focus ?? opt.focus, expanded: [] })
+                    }}
+                    auto={auto && !diff}
+                    full={full}
+                    maximize={() => F(!full)}
+                    reset={reset}
+                    center={center}
+                    edgeInfo={(e) => {
+                      if ('change' in e && e.change === 'removed') {
+                        const past = old?.graph.items.find((n) => n.id === e.path)
+                        if (past) code(past, e.line, true)
+                        return
+                      }
+                      setEdge(e)
+                      select([])
+                      R(true)
+                      F(false)
+                    }}
+                  />
+                  {split && (
+                    <>
+                      <div
+                        className="splitresize"
+                        role="separator"
+                        aria-label="Teilung anpassen"
+                        onPointerDown={(e) => {
+                          const el = e.currentTarget,
+                            wrap = el.parentElement!
+                          el.setPointerCapture(e.pointerId)
+                          const r = wrap.getBoundingClientRect()
+                          const vertical = innerWidth <= 760
+                          el.onpointermove = (p) => {
+                            const v = vertical
+                              ? (r.bottom - p.clientY) / r.height
+                              : (r.right - p.clientX) / r.width
+                            wrap.style.setProperty('--share', Math.max(20, Math.min(80, v * 100)) + '%')
+                          }
+                          el.onlostpointercapture = () => {
+                            el.onpointermove = null
+                          }
+                        }}
+                      />
+                      <div className="codepane">
+                        <div className="splithead">
+                          <span className="truncate">{snippet?.path ?? 'Element auswählen'}</span>
+                          <IconButton title="Teilung schließen" onClick={() => setSplit(false)}>
+                            <X />
+                          </IconButton>
+                        </div>
+                        {snippet && node && (
+                          <Suspense fallback={<p>Monaco lädt…</p>}>
+                            <Editor source={snippet} line={node.line} at={lineNumber} dark={dark} />
+                          </Suspense>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
                 {small && quick && node && ids.length === 1 && !right && !full && (
                   <div className="quick">
                     <button
@@ -1020,14 +748,45 @@ export default function App() {
                   )}
                   <div className="spacer" />
                   <code>
+                    {visual.nodes.some((n) => n.id.startsWith('cluster:')) ? 'Gruppiert · ' : ''}
                     {visual.nodes.length} Knoten · {visual.edges.length} Kanten
                   </code>
                 </div>
               </>
             )}
             {!full && (
-              <div className={'bottom ' + (tab ? 'opened' : '')}>
-                {tab && <div className="resize y" onPointerDown={(e) => drag('bottom', e)} />}
+              <div
+                key={floating && tab ? 'floating' : 'docked'}
+                className={'bottom ' + (tab ? 'opened' : '') + (floating && tab ? ' floating' : '')}
+              >
+                {floating && tab && (
+                  <div
+                    className="grip"
+                    onPointerDown={(e) => {
+                      const grip = e.currentTarget
+                      if ((e.target as Element).closest('button')) return
+                      grip.setPointerCapture(e.pointerId)
+                      const panel = grip.parentElement!,
+                        r = panel.getBoundingClientRect(),
+                        x = e.clientX - r.left,
+                        y = e.clientY - r.top
+                      grip.onpointermove = (p) => {
+                        panel.style.left =
+                          Math.max(0, Math.min(innerWidth - r.width, p.clientX - x)) + 'px'
+                        panel.style.top = Math.max(0, Math.min(innerHeight - 48, p.clientY - y)) + 'px'
+                      }
+                      grip.onlostpointercapture = () => {
+                        grip.onpointermove = null
+                      }
+                    }}
+                  >
+                    <span>Analysepanel</span>
+                    <button onClick={() => float(false)}>Andocken</button>
+                  </div>
+                )}
+                {tab && !floating && (
+                  <div className="resize y" onPointerDown={(e) => drag('bottom', e)} />
+                )}
                 <Bottom
                   renderMs={renderMs}
                   w={w}
@@ -1052,6 +811,19 @@ export default function App() {
             <aside className="inspector">
               <div className="resize right" onPointerDown={(e) => drag('right', e)} />
               <Inspector
+                old={old}
+                ruleIssues={issues}
+                review={() => open(old ? 'report' : 'projects')}
+                explore={() => open('paths')}
+                flow={(direction) => {
+                  if (!node || !idx) return
+                  const result = query(w.graph, idx, direction, node.id, 0)
+                  subset(
+                    direction === 'origin' ? 'Herkunft' : 'Weitergabe',
+                    result.nodes.map((m) => m.id),
+                    result.edges,
+                  )
+                }}
                 w={w}
                 idx={idx}
                 ids={ids}
@@ -1129,87 +901,20 @@ export default function App() {
           ))}
         </div>
       )}
-      {(dialog === 'import' || dialog === 'compare') && (
-        <ImportDialog
-          close={close}
-          compare={dialog === 'compare'}
-          load={(o) => void load(o, dialog === 'compare')}
-          openSaved={(p) => {
-            if (dialog === 'compare') {
-              show('architecture')
-              setOptions({ detail: 'files', folder: '', expanded: [] })
-              setOld(p)
-              B('compare')
-              setTabs((ts) => ts.filter((t) => !t.old))
-              if (active.old) activate(first.id)
-            } else {
-              initialize(p)
-              localStorage.setItem('last', p.key)
-            }
-            close()
-          }}
+      {dialog && (
+        <DialogHost
+          dialog={dialog}
+          open={open}
+          panel={panels}
+          project={projectState}
+          tabs={tabsState}
+          idx={idx}
+          visual={visual}
+          commands={commands}
+          navigation={navigation}
+          issues={issues}
+          dark={dark}
         />
-      )}
-      {w && idx && visual && (
-        <>
-          {dialog === 'workspaces' && (
-            <Workspaces
-              close={close}
-              w={w}
-              open={(p) => {
-                initialize(p)
-                localStorage.setItem('last', p.key)
-              }}
-              save={save}
-              demo={() => load(demo)}
-            />
-          )}
-          {(dialog === 'search' || dialog === 'commands') && (
-            <Find
-              close={close}
-              w={w}
-              idx={idx}
-              nav={nav}
-              actions={commands}
-              commands={dialog === 'commands'}
-            />
-          )}
-          {dialog === 'filters' && <Filters close={close} opt={opt} apply={setOpt} />}
-          {dialog === 'export' && <ExportDialog close={close} w={w} v={visual} />}
-          {dialog === 'assistant' && <Assistant close={close} w={w} idx={idx} n={node} />}
-          {dialog === 'help' && (
-            <Modal close={close} title="Bedienung">
-              <div className="dialogbody help">
-                <p>
-                  Ziehe die Karte oder einzelne Knoten. Zoome mit Mausrad oder zwei Fingern. Ein
-                  Doppelklick öffnet Dateien in der Karte oder Symbole im Quellcode. Rechtsklick oder
-                  langes Drücken öffnet das Kontextmenü.
-                </p>
-                <p>
-                  Mit Strg oder Umschalt lassen sich mehrere Knoten auswählen. Mit dem Auswahlwerkzeug
-                  kannst du ein Rechteck ziehen. Auf kleinen Bildschirmen öffnet der Schalter rechts oben
-                  den Inspektor zur Auswahl.
-                </p>
-                <p>
-                  Die Standardkarte zeigt verknüpfte Dateien. Unter „Filter“ lassen sich isolierte
-                  Elemente einblenden. Eine durchgezogene Linie steht für einen statischen Beleg, Striche
-                  für eine wahrscheinliche Zuordnung und Punkte für offene Ziele.
-                </p>
-                {commands
-                  .filter((a) => a.key)
-                  .map((a) => (
-                    <div className="shortcut" key={a.label}>
-                      {a.label}
-                      <kbd>{short(a.key!)}</kbd>
-                    </div>
-                  ))}
-                <div className="shortcut">
-                  Projektleiste / Analysepanel<kbd>Strg+B / Strg+J</kbd>
-                </div>
-              </div>
-            </Modal>
-          )}
-        </>
       )}
       {progress && (
         <Modal

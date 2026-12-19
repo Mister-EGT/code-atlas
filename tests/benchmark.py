@@ -1,6 +1,7 @@
 """Reproducible browser measurements for the production build. Uses Chromium CDP and psutil."""
 
-import json
+import json, os, browser
+from pathlib import Path
 import platform
 import threading
 import time
@@ -48,7 +49,61 @@ def html():
     }
 
 
+def dense():
+    return {
+        f"project/src/g{i // 8}/f{i}.ts": "\n".join(
+            [
+                f"import {{ work{j} }} from '../g{j // 8}/f{j}'"
+                for j in range(max(0, i - 12), i)
+            ]
+            + [
+                f"export function work{i}(data:number){{",
+                "let result=data",
+                *[
+                    f"if(result > {j}) result=work{j}(result)"
+                    for j in range(max(0, i - 12), i)
+                ],
+                "return result\n}",
+            ]
+        )
+        for i in range(64)
+    }
+
+
+def mono():
+    sources = {"project/package.json": '{"workspaces":["apps/*"]}'}
+    for i in range(30):
+        root = f"project/apps/shop{i}/"
+        sources[root + "package.json"] = json.dumps(
+            {"name": f"shop{i}", "dependencies": {"next": "15", "react": "19"}}
+        )
+        sources[root + "app/api/orders/route.ts"] = (
+            "export function GET(){return Response.json([])}"
+        )
+        for j in range(10):
+            sources[root + f"app/p{j}/page.tsx"] = (
+                "'use client'\nimport {useState} from 'react'\nexport default function Page(){\n const [orders,setOrders]=useState([])\n async function load(){const res=await fetch('/api/orders');setOrders(await res.json())}\n return <button onClick={load}>{orders.length}</button>\n}"
+            )
+    return sources
+
+
 def measure():
+    previous = Path(
+        os.environ.get("ATLAS_BASE", str(browser.ROOT.parent / "Code-Atlas-v1.0.0"))
+    )
+    target = os.environ.get("ATLAS_VERSION", "1.1")
+    if target == "1.0":
+        browser.ROOT = previous
+    react = (
+        {
+            "project/" + f.relative_to(previous).as_posix(): f.read_text()
+            for f in (previous / "src").rglob("*")
+            if f.is_file()
+        }
+        if previous.exists()
+        else {}
+    )
+
     httpd, url = server()
     results = []
     try:
@@ -80,6 +135,9 @@ def measure():
                 ("gross", modules(2000)),
                 ("geaendert", modules(2000, True)),
                 ("html", html()),
+                ("dicht", dense()),
+                ("monorepo", mono()),
+                *([("react", react)] if react else []),
             ]:
                 button(page, "Importieren").click()
                 archive = payload(name, files)
@@ -120,7 +178,7 @@ def measure():
                 assert not issues, issues
                 results.append(stats)
                 print(stats, flush=True)
-            (OUT / "benchmark.json").write_text(
+            (OUT / ("benchmark-" + target + ".json")).write_text(
                 json.dumps({"chromium": b.version, "measurements": results}, indent=2)
             )
             b.close()

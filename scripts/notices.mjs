@@ -2,7 +2,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises'
 const lock = JSON.parse(await readFile('package-lock.json', 'utf8'))
 const notes = ['Code Atlas · third-party notices', 'Runtime dependencies and bundled assets']
 for (const [path, pkg] of Object.entries(lock.packages)) {
-  if (!path || pkg.dev) continue
+  if (!path || (pkg.dev && path !== 'node_modules/typescript')) continue
   const names = await readdir(path).catch(() => [])
   for (const name of names.filter((n) => /^(license|licence|copying|thirdpartynotices)/i.test(n))) {
     notes.push(

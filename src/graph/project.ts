@@ -11,7 +11,8 @@ import {
   type Kind,
   type Confidence,
 } from '../analysis/model'
-import { impact, type Snapshot } from '../analysis/inspect'
+import { cluster, domain, type levels } from './clusters'
+import { compare, impact, type Snapshot } from '../analysis/inspect'
 
 export const views = {
   architecture: 'Architektur',
@@ -27,8 +28,16 @@ export const views = {
   impact: 'Auswirkungen',
 }
 export type View = keyof typeof views
-export type Detail = 'modules' | 'files' | 'symbols'
+export type Detail = keyof typeof levels
 export type Options = {
+  diffKind?: Kind | 'all'
+  reveal?: string
+  drill?: string[]
+  subset?: string[]
+  trace?: Edge[]
+  compact?: boolean
+  manual?: Record<string, string[]>
+  pinned?: string[]
   view: View
   detail: Detail
   focus: string
@@ -52,16 +61,22 @@ export type Visual = {
 }
 // File comparison is the union of actual imports in both revisions.
 export function diffGraph(now: Snapshot, base: Snapshot, opt: Options): Visual {
+  if (opt.diffKind && opt.diffKind !== 'file') return symbolComparison(now, base, opt)
   const current = now.graph.items.filter((n) => n.kind === 'file')
   const previous = base.graph.items.filter((n) => n.kind === 'file')
   const items = new Map([...previous, ...current].map((n) => [n.id, n]))
+  const previousById = new Map(previous.map((n) => [n.id, n]))
   const oldFiles = new Map(base.sources.map((f) => [f.path, f.code]))
   const newFiles = new Map(now.sources.map((f) => [f.path, f.code]))
   const changes = new Map<string, Diff>()
   for (const id of items.keys()) {
     if (!newFiles.has(id)) changes.set(id, 'removed')
     else if (!oldFiles.has(id)) changes.set(id, 'added')
-    else if (newFiles.get(id) !== oldFiles.get(id)) changes.set(id, 'changed')
+    else if (newFiles.get(id) !== oldFiles.get(id)) {
+      const prev = previousById.get(id)
+      if (!prev?.fingerprint || prev.fingerprint !== items.get(id)?.fingerprint)
+        changes.set(id, 'changed')
+    }
   }
   const imports = (s: Snapshot) =>
     new Map(
@@ -87,17 +102,65 @@ export function diffGraph(now: Snapshot, base: Snapshot, opt: Options): Visual {
   const files = [...items.values()]
     .filter((n) => n.path.startsWith(opt.folder) && !opt.hidden.includes('file'))
     .sort((a, b) => Number(changes.has(b.id)) - Number(changes.has(a.id)))
-  const nodes = files.slice(0, 90),
-    visible = new Set(nodes.map((n) => n.id))
-  const edges = links.filter((e) => visible.has(e.from) && visible.has(e.to))
-  return {
-    nodes,
-    edges: edges.slice(0, 190),
-    omitted: files.length - nodes.length,
-    hiddenEdges: Math.max(0, edges.length - 190),
-    changes,
-    groups: new Map(),
+  const visible = new Set(files.map((n) => n.id))
+  return cluster(
+    {
+      nodes: files,
+      edges: links.filter((e) => visible.has(e.from) && visible.has(e.to)),
+      omitted: 0,
+      hiddenEdges: 0,
+      changes,
+      groups: new Map(),
+    },
+    opt,
+  )
+}
+function symbolComparison(now: Snapshot, base: Snapshot, opt: Options): Visual {
+  const items = new Map([...base.graph.items, ...now.graph.items].map((n) => [n.id, n]))
+  const changes = new Map<string, Diff>()
+  const chosen = new Set<string>()
+  const eligible = (n?: Item) =>
+    !!n &&
+    !opt.hidden.includes(n.kind) &&
+    (!opt.folder || n.path.startsWith(opt.folder)) &&
+    (opt.diffKind === 'all' || opt.diffKind === n.kind)
+  for (const change of compare(base, now)) {
+    const a = change.before,
+      b = change.after
+    if (!eligible(a) && !eligible(b)) continue
+    if (a) {
+      chosen.add(a.id)
+      changes.set(a.id, a.id === b?.id ? 'changed' : 'removed')
+    }
+    if (b) {
+      chosen.add(b.id)
+      changes.set(b.id, a?.id === b.id ? 'changed' : 'added')
+    }
   }
+  const links = (s: Snapshot) =>
+    new Map(
+      s.graph.edges
+        .filter((e) => !opt.cert.includes(e.confidence) && !opt.relations.includes(e.type))
+        .map((e) => [[e.from, e.to, e.type, e.confidence, e.label].join('\0'), e]),
+    )
+  const old = links(base),
+    current = links(now)
+  const seen = new Set(chosen),
+    edges: Link[] = []
+  for (const [key, e] of new Map([...old, ...current])) {
+    if (!chosen.has(e.from) && !chosen.has(e.to)) continue
+    if (!eligible(items.get(e.from)) || !eligible(items.get(e.to))) continue
+    edges.push({
+      ...e,
+      count: 1,
+      types: [e.type],
+      change: !current.has(key) ? 'removed' : !old.has(key) ? 'added' : undefined,
+    })
+    seen.add(e.from)
+    seen.add(e.to)
+  }
+  const nodes = Array.from(seen, (id) => items.get(id)!).filter(Boolean)
+  return cluster({ nodes, edges, changes, groups: new Map(), omitted: 0, hiddenEdges: 0 }, opt)
 }
 export const initial: Options = {
   view: 'architecture',
@@ -114,7 +177,18 @@ export const initial: Options = {
 const rels: Partial<Record<View, Rel[]>> = {
   dependencies: ['imports', 'declares', 'links'],
   calls: ['calls', 'extends'],
-  flow: ['data', 'reads', 'requests', 'query', 'handles', 'renders'],
+  flow: [
+    'writes',
+    'mutates',
+    'returns',
+    'callback',
+    'data',
+    'reads',
+    'requests',
+    'query',
+    'handles',
+    'renders',
+  ],
   components: ['renders', 'extends'],
   events: ['triggers', 'listens'],
   api: ['requests', 'handles'],
@@ -133,32 +207,54 @@ export function project(g: Graph, idx: Index, opt: Options): Visual {
     edges: Edge[] = []
   const files = g.items.filter((n) => n.kind === 'file')
   const segments =
-    view === 'architecture' && files.length === 1 && detail === 'symbols' && g.items.length > 75
+    view === 'architecture' &&
+    files.length === 1 &&
+    detail === 'symbols' &&
+    (g.items.length > 75 || !!Object.keys(opt.manual ?? {}).length)
   const segmentSize = 36
   const add = (n: Item) => nodes.set(n.id, n)
   const allowed = (e: Edge) => !opt.relations.includes(e.type) && !opt.cert.includes(e.confidence)
   function contain(a: string, b: string, n: Item) {
     edges.push({ from: a, to: b, type: 'contains', path: n.path, line: n.line, confidence: 'exact' })
   }
-  if (view === 'treemap') files.forEach(add)
+  if (opt.subset) {
+    const wanted = new Set(opt.subset)
+    for (const id of wanted) {
+      const n = idx.nodes.get(id)
+      if (n) add(n)
+    }
+    for (const e of opt.trace ?? g.edges) if (wanted.has(e.from) && wanted.has(e.to)) edges.push(e)
+  } else if (view === 'treemap') files.forEach(add)
   else if (segments) {
     // Partition one large file by source order. Only evidenced relations cross the groups.
-    const real = g.items
+    let real = g.items
       .filter((n) => n.parent && n.kind !== 'parameter')
       .sort((a, b) => a.line - b.line || a.col - b.col)
     const bySymbol = new Map<string, string>()
     const size = Math.max(segmentSize, Math.ceil(real.length / 18))
+    const named = new Map<string, string>()
+    for (const [name, ids] of Object.entries(opt.manual ?? {}))
+      for (const id of ids) named.set(id, name + ' · manuell')
+    const byDomain = lookup(
+      real,
+      (n) => named.get(n.id) ?? (domain(n) ? domain(n) + ' · automatisch' : ''),
+    )
+    const batches = [...byDomain].flatMap(([title, group]) =>
+      Array.from({ length: Math.ceil(group.length / size) }, (_, j) => ({
+        title,
+        batch: group.slice(j * size, j * size + size),
+      })),
+    )
     const focus = idx.nodes.get(opt.focus)
     const target = focus?.kind === 'parameter' ? focus.parent : opt.focus
     let opened = opt.expanded.find((id) => id.startsWith('segment:'))
     if (!opened && target && target !== files[0].id) {
-      const hit = real.findIndex((n) => n.id === target)
-      if (hit >= 0) opened = 'segment:' + Math.floor(hit / size)
+      const hit = batches.findIndex((g) => g.batch.some((n) => n.id === target))
+      if (hit >= 0) opened = 'segment:' + hit
     }
-    if (real.length <= size) opened = 'segment:0'
-    for (let i = 0; i < real.length; i += size) {
-      const batch = real.slice(i, i + size)
-      const id = 'segment:' + Math.floor(i / size)
+    if (batches.length === 1 && !Object.keys(opt.manual ?? {}).length) opened = 'segment:0'
+    for (const [pos, { title, batch }] of batches.entries()) {
+      const id = 'segment:' + pos
       const line = batch[0].line,
         last = Math.max(...batch.map((n) => n.end))
       groups.set(id, batch)
@@ -177,7 +273,8 @@ export function project(g: Graph, idx: Index, opt: Options): Visual {
         for (const n of batch) bySymbol.set(n.id, id)
         add({
           id,
-          name: 'L' + line + ' bis ' + last,
+          name: title || 'L' + line + ' bis ' + last,
+          tags: title ? [title] : [],
           kind: 'folder',
           path: files[0].path,
           line,
@@ -197,13 +294,27 @@ export function project(g: Graph, idx: Index, opt: Options): Visual {
     if (opened)
       for (const n of nodes.values()) if (n.parent && nodes.has(n.parent)) contain(n.parent, n.id, n)
   } else if (view === 'architecture') {
-    const grouping = detail === 'modules'
+    const grouping = ['modules', 'folders', 'services', 'project'].includes(detail)
+    const roots = files
+      .filter((f) => f.name === 'package.json')
+      .map((f) => dir(f.path))
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length)
     const groupOf = new Map<string, string>()
     const selected = idx.nodes.get(opt.focus)
     const detailPath = selected?.path
     const showAll = files.length === 1 || g.items.length < 55
     for (const file of files) {
-      const group = groupKey(file.path)
+      const group =
+        detail === 'project'
+          ? '.'
+          : detail === 'services'
+            ? (roots.find((r) => file.path.startsWith(r + '/')) ??
+              file.path.match(/^(?:apps|packages|services)\/[^/]+/)?.[0] ??
+              '.')
+            : detail === 'folders'
+              ? dir(file.path) || '.'
+              : groupKey(file.path)
       if (grouping && !opt.expanded.includes('dir:' + group)) {
         const key = 'dir:' + group
         if (!groups.has(key)) groups.set(key, [])
@@ -214,15 +325,18 @@ export function project(g: Graph, idx: Index, opt: Options): Visual {
       add(file)
       const opened =
         opt.expanded.includes(file.path) ||
-        (detail === 'symbols' && (showAll || file.path === detailPath || !detailPath))
+        (['classes', 'symbols', 'evidence'].includes(detail) &&
+          (showAll || file.path === detailPath || !detailPath))
       if (opened) {
         for (const child of idx.byFile.get(file.path) ?? []) {
           if (
             !child.parent ||
-            (['parameter', 'element', 'event', 'config'].includes(child.kind) &&
-              child.id !== opt.focus &&
-              files.length !== 1) ||
-            (child.kind === 'variable' && child.parent !== file.path && child.id !== opt.focus)
+            (detail === 'classes' && !['class', 'component', 'interface'].includes(child.kind)) ||
+            (detail !== 'evidence' &&
+              ((['parameter', 'element', 'event', 'config'].includes(child.kind) &&
+                child.id !== opt.focus &&
+                files.length !== 1) ||
+                (child.kind === 'variable' && child.parent !== file.path && child.id !== opt.focus)))
           )
             continue
           add(child)
@@ -262,12 +376,26 @@ export function project(g: Graph, idx: Index, opt: Options): Visual {
           'reads',
           'data',
           'triggers',
+          'callback',
+          'mutates',
+          'writes',
+          'returns',
           'listens',
           'exports',
           'requests',
           'handles',
         ].includes(e.type)
       ) {
+        if (detail === 'evidence' && (nodes.has(e.from) || nodes.has(e.to))) {
+          const a = idx.nodes.get(e.from),
+            b = idx.nodes.get(e.to)
+          if (a && b) {
+            add(a)
+            add(b)
+            edges.push(e)
+          }
+          continue
+        }
         if (!nodes.has(e.from) && !nodes.has(e.to)) continue
         if (!idx.nodes.get(e.to)?.parent && !nodes.has(e.to)) continue
         const from = reduce(e.from),
@@ -362,6 +490,7 @@ export function project(g: Graph, idx: Index, opt: Options): Visual {
     (n) => !opt.hidden.includes(n.kind) && (!opt.folder || n.path.startsWith(opt.folder)),
   )
   if (
+    !opt.subset &&
     !segments &&
     !opt.isolates &&
     unique.size > 0 &&
@@ -370,33 +499,7 @@ export function project(g: Graph, idx: Index, opt: Options): Visual {
     visible.some((n) => degree.has(n.id))
   )
     visible = visible.filter((n) => degree.has(n.id) || opt.expanded.includes(n.id))
-  const max =
-    view === 'treemap' ? 600 : segments ? 36 : view === 'architecture' && detail === 'symbols' ? 54 : 90
-  const omitted = Math.max(0, visible.length - max)
-  if (omitted) {
-    const hot = new Set([opt.focus, opt.impactRoot])
-    for (const e of unique.values())
-      if (e.type !== 'contains' && (e.from === opt.focus || e.to === opt.focus)) {
-        hot.add(e.from)
-        hot.add(e.to)
-      }
-    const score = (n: Item) =>
-      n.id === opt.focus || n.id === opt.impactRoot
-        ? Infinity
-        : (hot.has(n.id) ? 1e5 : 0) + (degree.get(n.id) || 0) + n.end * 0.00001
-    visible = visible.sort((a, b) => score(b) - score(a)).slice(0, max)
-  }
   const show = new Set(visible.map((n) => n.id))
   const selected = [...unique.values()].filter((e) => show.has(e.from) && show.has(e.to))
-  if (selected.length > 190)
-    selected.sort(
-      (a, b) => Number([b.from, b.to].includes(opt.focus)) - Number([a.from, a.to].includes(opt.focus)),
-    )
-  return {
-    nodes: visible,
-    edges: selected.slice(0, 190),
-    omitted,
-    hiddenEdges: Math.max(0, selected.length - 190),
-    groups,
-  }
+  return cluster({ nodes: visible, edges: selected, omitted: 0, hiddenEdges: 0, groups }, opt)
 }

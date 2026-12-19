@@ -1,4 +1,4 @@
-Code Atlas 1.0.0
+Code Atlas 1.1.0
 
 1. Das gesamte ZIP entpacken.
 2. Unter Windows mit installiertem Python 3.9 oder neuer Start-Windows.cmd öffnen.
@@ -15,3 +15,6 @@ README.md enthält die vollständige Anleitung einschließlich iPad und Git-Impo
 docs/ARCHITEKTUR.md beschreibt das Modell, die Sprachen und die Grenzen der Auflösung.
 docs/PRUEFBERICHT.md enthält alle Prüfungen und gemessenen Laufzeiten.
 
+Unter „Werkzeuge“ findest du die Pfadsuche, Graphabfragen, Kontrollfluss,
+Architekturregeln und den Projektmanager mit Versionsvergleich und Backup.
+Die Ergebnisse der beiden Versionen stehen in docs/BENCHMARKS.md.

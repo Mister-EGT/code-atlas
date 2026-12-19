@@ -1,5 +1,7 @@
 # Architektur und Erweiterung
 
+Details zu Resolver, Kontrollfluss, Suchindex, Architekturregeln, Protokollen und den Grenzen der Verfahren stehen in [INTELLIGENCE.md](INTELLIGENCE.md). Messwerte und Prüfprotokolle sind in [BENCHMARKS.md](BENCHMARKS.md) und [PRUEFBERICHT.md](PRUEFBERICHT.md) verlinkt.
+
 ## Entscheidungen
 
 Code Atlas trennt Quelltext, parserabhängige Syntaxbäume, dateibezogene Befunde, den verbundenen Projektgraphen und die jeweils sichtbare Teilmenge. Dadurch kann derselbe Quellstand als Aufrufgraph, Dateikarte oder Versionsvergleich erscheinen. Importierte Projekte werden als Daten verarbeitet. Es gibt weder einen npm-Installationsschritt für den untersuchten Code noch eine Ausführungsumgebung für ihn.
@@ -10,11 +12,11 @@ Die Oberfläche ist mit React, TypeScript im Strict-Modus und Vite umgesetzt. Lo
 | --- | --- | --- |
 | Einlesen | `src/storage/import.ts` | FileList, ZIP oder GitHub-Revision zu sortierten `Source`-Objekten |
 | Parallelisierung | `src/analysis/pipeline.ts`, `worker.ts` | Einleseauftrag, Dateipakete, Fortschritt, Abbruch, Verknüpfungs- und Suchaufträge |
-| Parser | `parsers.ts`, `javascript.ts`, `web.ts`, `native.ts`, `sql.ts` | Quelltext zu einer `Unit` je Datei |
+| Parser | `parsers.ts`, `javascript.ts`, `web.ts`, `native.ts`, `sql.ts`, `sfc.ts` | Quelltext zu einer `Unit` je Datei |
 | Gemeinsames Modell | `src/analysis/model.ts` | Symbole, offene Referenzen, Importbindungen, Kanten, Befunde und Indizes |
-| Verknüpfung | `link.ts`, `quality.ts` | Projektgraph, Projektprofil, Metriken und Hinweise |
-| Auswertung | `inspect.ts`, `search.ts` | Betroffene Elemente, Architekturvergleich, Suchtreffer |
-| Projektion | `src/graph/project.ts` | Ansicht, Gruppierung, Filter, Visualisierung von Unterschieden |
+| Verknüpfung | `resolution.ts`, `link.ts`, `endpoints.ts`, `semantic.ts`, `incremental.ts`, `quality.ts` | Projektgraph, Projektprofil, Metriken und Hinweise |
+| Auswertung | `inspect.ts`, `search.ts`, `explorer.ts`, `report.ts`, `control.ts` | Auswirkung, Pfade, Regeln, Kontrollfluss, Architekturvergleich, Berichte und Suchtreffer |
+| Projektion | `src/graph/project.ts`, `clusters.ts` | Ansicht, Gruppierung, Filter, Visualisierung von Unterschieden |
 | Geometrie | `src/graph/layout.ts` | Knotenboxen und gerichtete Verbindungswege |
 | Darstellung | `src/App.tsx`, `src/ui`, `src/style.css` | Kartenkamera, Projektbaum, Monaco, Dialoge, Panels und Tastatur |
 | Lokaler Zustand | `src/storage/db.ts` | Quellstände, Parser-Cache und Ansichtspräferenzen |
@@ -59,7 +61,7 @@ Der Import und die Dateianalyse melden die Zahl bearbeiteter Dateien. Die Fortsc
 - `Graph` fasst Elemente, Beziehungen, Hinweise und Projektprofil zusammen. `indexGraph` erzeugt gerichtete Nachbarschaftslisten, einen Dateiindex und einen Eltern-Kind-Index.
 - `Visual` enthält ausschließlich die für eine bestimmte Karte aufbereiteten Knoten und Kanten. Zusammenfassungen halten die Anzahl, die Beziehungstypen und einen repräsentativen Beleg. Exporte des vollständigen Modells greifen auf `Graph` zurück.
 
-Dateien erhalten ihren relativen Pfad als ID. Bei Symbolen kommen Typ, Name und bei Bedarf ein lokaler Vorkommenszähler hinzu. Umbenennungen, Verschiebungen und eine geänderte Reihenfolge gleichnamiger Funktionen können deshalb die ID ändern. Externe Pakete, offene Ziele und Endpunkte besitzen eigene Knoten. Ein Pfad an einem solchen Knoten kann die erste Verwendung statt der Definition bezeichnen.
+Dateien erhalten ihren relativen Pfad als ID. Bei Symbolen kodiert die ID den einbettenden Knoten einschließlich Klasse oder Funktion, ggf. den Modulskriptkontext, Symboltyp, Namen und die erkannte Signatur. Nur bei verbleibenden Kollisionen ist ein Zähler nötig. Das zusätzliche Feld `identity` enthält den Projektnamen und die ID. Damit ein Vergleich verschieden benannter Importe möglich ist, bleiben IDs innerhalb der Graphen relativ. `qualified` beschreibt den Namen samt Elternkette. `fingerprint` verdichtet die Struktur für den Vergleich. Externe Pakete, offene Ziele und Endpunkte besitzen eigene Knoten. Ein Pfad an einem solchen Knoten kann die erste Verwendung statt der Definition bezeichnen.
 
 ## Parser und Reichweite
 
@@ -72,8 +74,10 @@ Dateien erhalten ihren relativen Pfad als ID. Bei Symbolen kommen Typ, Name und 
 | Java, C, C++, Go, Rust und Shell | Eigene Tree-sitter-Grammatik je Sprache, gemeinsamer Besucher | Deklarationen, ausgewählte Aufrufe und je Sprache erkennbare Import- oder Include-Formen. Kein Präprozessor, Klassenpfad, Linker, Makroexpander oder Shell-Interpreter. |
 | SQL | Kleiner eigener Lexer mit Tokenlauf | Häufige Tabellen-, Fremdschlüssel- und Zugriffsmuster. Kommentare und einfache Literale werden übersprungen. Komplexe Dialekte, dynamisches SQL, CTEs und Aliasauflösung sind nur begrenzt abgedeckt. |
 | JSON und JSONC, YAML, TOML | jsonc-parser, yaml, smol-toml | Schlüssel auf oberster Ebene, ausgewählte Paket- und Workspace-Metadaten, TypeScript-Pfadzuordnungen. Verschachtelte Konfigurationen werden nicht vollständig semantisch interpretiert. |
+| Vue und Svelte | Vue Compiler DOM und Svelte Compiler, Babel und Stylesheet-Parser | Syntaxbäume der Komponenten, Skripte und ausgewählte Templatebezüge. Teilanalyse ohne Ausführung der Komponenten. |
+| SCSS | postcss-scss | Selektoren und Variablen im Syntaxbaum, keine Ausführung von Sass oder Auflösung aller Mixins. |
 
-Weitere bekannte Textformate wie Markdown, Vue, Svelte, PHP, C#, Kotlin und Swift können als Dateien im Such- und Quelltextbestand vorkommen. Für diese zusätzlichen Formate sind keine umfassenden Sprachanalysen implementiert.
+Weitere Textformate wie Markdown, PHP, C#, Kotlin und Swift können als Dateien im Such- und Quelltextbestand vorkommen. Für diese Formate ist keine Sprachanalyse implementiert. Die Dateiansicht weist den jeweiligen Analysestatus aus.
 
 ### Auflösung und Unsicherheit
 
@@ -93,7 +97,7 @@ Die Datenflussansicht verbindet ausgewählte Verbraucher mit Werten und ihren m�
 
 Die Auswirkungsanalyse durchläuft die eingehenden Kanten in die Gegenrichtung. Bei einer Dateiauswahl werden auch die enthaltenen Symbole einbezogen und Verbraucher auf Dateien verdichtet. Der Algorithmus bevorzugt einen durchgehend aufgelösten Pfad und innerhalb derselben Sicherheit eine geringere Tiefe. Eine unsichere Kante macht den gesamten darüber erreichten Pfad möglich. Ein direkter Verbraucher liegt eine Kante entfernt. Der Index hält je betroffenem Element den nächsten Schritt zum Ausgangselement. Zyklen erzeugen keine Endlosschleife.
 
-| Prüfung | Regel der Version 1.0 |
+| Prüfung | Regel der Version 1.1 |
 | --- | --- |
 | Importzyklen | Iterative Suche nach stark zusammenhängenden Komponenten der internen Imports mit Kosaraju |
 | Komplexität | Startwert eins pro Funktion, Zuschläge für erfasste Entscheidungen. Bei JavaScript zählen unter anderem Schleifen, bedingte Ausdrücke, logische Operatoren und Catch-Blöcke. Hinweis oberhalb von zehn. |
@@ -110,32 +114,31 @@ Die Metrikansicht im unteren Panel zählt Importpartner. Der Inspektor zählt be
 
 ### Versionsvergleich
 
-Zwei `Snapshot`-Objekte werden über die IDs, den normalisierten Quelltext, Strukturangaben und die ausgehenden Referenzmengen verglichen. Neue Verzeichnisse, entfernte Dateien, geänderte Signaturen, neue Endpunkte und Unterschiede bei Importzyklen werden separat erfasst. Eine mögliche Umbenennung braucht einen passenden Funktionstyp und eine eindeutige Übereinstimmung des normalisierten Funktionskörpers mit ausgeblendetem Namen. Mehrdeutige Kandidaten bleiben eigenständige Änderungen.
+Zwei `Snapshot`-Objekte werden zuerst über relative IDs verglichen. Bleibt auf beiden Seiten genau ein Symbol mit gleichem Dateipfad, Typ, qualifiziertem Namen und Skriptkontext, lässt sich eine geänderte Signatur zuordnen. Bei den übrigen Funktionen, Klassen und Dateien dienen eindeutige strukturelle Übereinstimmungen als Hinweise auf Umbenennungen oder Verschiebungen. Bei Babel werden Kommentare, Quellpositionen und Formatierungsdetails des AST ausgeblendet. Für andere Fälle greift ein normalisierter Textvergleich. Gleich aussehende Mehrfachtreffer bleiben getrennt. Mehrere Verschiebungen zwischen Verzeichnissen können auf eine Aufteilung oder Zusammenlegung hinweisen. Diese Zuordnung ist heuristisch.
 
-Die Vergleichskarte vereinigt die Dateiknoten und internen Imports beider Versionen. Eine entfernte Datei öffnet den Basistext. Der vollständige JSON-Export bezieht sich auf den aktuellen Stand. Als Vergleichsgrundlage sollten beide Projekte vom gleichen relativen Wurzelverzeichnis aus importiert werden.
+Die Vergleichskarte vereinigt wahlweise Dateien und Imports oder Änderungen an Symbolen beider Versionen. Eine entfernte Datei öffnet den Basistext. Der Änderungsbericht verbindet die strukturelle Sicht mit dem Monaco Diff Editor und listet abhängige Bereiche und Testkandidaten. Der allgemeine JSON-Export bezieht sich auf den aktuellen Stand. Die eigenen Berichtsexporte beziehen sich auf das gewählte Paar. Für verlässliche Vergleiche beide Projekte mit gleicher Wurzel, gleichem Profil und gleichen Regeln analysieren.
 
 ## Skalierung und Darstellung
 
-Bis zu vier Analyse-Worker verarbeiten unabhängige Dateien. Die Verteilung hängt von der Anzahl verfügbarer logischer Kerne und Dateien ab. Jeder Worker prüft zunächst den IndexedDB-Schlüssel aus Parserversion, Pfad und SHA-256 des Quelltexts. Bei einem Treffer wird die zugehörige `Unit` übernommen. Der Projektgraph wird anschließend vollständig neu verknüpft, damit entfernte Exporte und geänderte Abhängigkeiten berücksichtigt werden.
+Bis zu vier Analyse-Worker verarbeiten unabhängige Dateien. Die Verteilung hängt von der Anzahl verfügbarer logischer Kerne und Dateien ab. Jeder Worker prüft zunächst den IndexedDB-Schlüssel aus Parserversion, Pfad und SHA-256 des Quelltexts. Bei einem Treffer wird die zugehörige `Unit` übernommen. Der Verknüpfungs-Worker kann belegte Beziehungen unveränderter JavaScript- und TypeScript-Dateien aus dem vorigen Lauf wiederverwenden. Bei Änderungen invalidiert `incremental.ts` die bearbeiteten Dateien und ihre transitiven Importverbraucher. Änderungen am Dateibestand, Projektwechsel, geänderte JSON- oder Vite-Konfigurationen und der optionale Typcheck erfordern einen Neuaufbau. Globale Zuordnungen, Importe, Exporte, Indizes und Qualitätsprüfungen werden erneut berechnet.
 
 Tree-sitter-Worker halten bis zu acht zuletzt analysierte Syntaxbäume für Dateien mit höchstens 196.608 UTF-16-Codeeinheiten im Speicher. Die Worker werden nach 90 Sekunden Leerlauf freigegeben. Bei einer Änderung desselben Pfads im selben Worker wird der veränderte Bereich über gemeinsamen Präfix und Suffix ermittelt. Ein Aufruf von `Tree.edit` und der alte Baum erlauben dem Parser, unveränderte Teilbäume zu nutzen. Bei fehlendem Baum erfolgt ein vollständiger Dateiparse. Für Babel, HTML, CSS und Konfigurationen gilt die inkrementelle Verarbeitung auf Dateiebene.
 
-Dagre berechnet hierarchische und horizontale Layouts. Raster und Kreis verwenden direkte Geometrie. D3-Hierarchy erzeugt die Treemap. SVG ermöglicht die Bearbeitung exportierter Knoten und Beschriftungen. Für Tabellen, Treffer und Dateibäume werden nur die Zeilen in der Nähe des sichtbaren Bereichs gemountet. Monaco und der PDF-Generator werden bei Bedarf geladen.
+Dagre berechnet hierarchische und horizontale Layouts. Raster, radiale und modulbezogene Darstellungen nutzen direkte Geometrie, das Kräfteverfahren verwendet D3 Force. Oberhalb von 24 Knoten oder 48 Verbindungen und beim Kräfteverfahren übernimmt ein Worker die Berechnung. Die Treemap verwendet D3 Hierarchy im Hauptthread. Für geänderte Topologien kann ein vollständiger Layoutlauf erforderlich sein. Fixierte und manuelle Positionen werden überlagert. Ein räumlicher Index blendet außerhalb des Ausschnitts liegende SVG-Elemente aus. Die Knoten bleiben im DOM und der Export stellt die gesamte Projektion wieder her. Tabellen, Treffer und Dateibäume rendern Zeilen in der Nähe des sichtbaren Bereichs. Monaco und der PDF-Generator werden bei Bedarf geladen.
 
-Die Standardprojektion begrenzt den Graphen auf 90 Knoten und 190 gebündelte Beziehungen. Die Symbolebene kann enger begrenzt sein. In großen Einzeldateien werden zusammenhängende Quellabschnitte gebildet. Verbindungen zwischen diesen Abschnitten stammen aus echten modellierten Beziehungen. Bei mehr als 65 Dateien beginnt die Architektur auf Modulebene. Die Treemap zeigt höchstens 600 Dateien. Fokus, Nachbarschaft und Knotengrad bestimmen die Auswahl bei Überlauf. Für Details bleiben Suche, Projektbaum und der vollständige Datenexport verfügbar.
+Die Projektion bündelt eine Ebene rekursiv, sobald sie mehr als 82 Knoten enthält. Bei über 260 Kanten beginnt die Bündelung bereits oberhalb von 16 Knoten. Für die Treemap gilt eine Schwelle von 400. `cluster` sortiert nach Pfad, Zeile und Name und berücksichtigt Verzeichnisgrenzen. Die Gruppen enthalten die vollständige Mitgliederliste. Öffnen einer Gruppe projiziert diese Teilmenge erneut. Kanten zwischen Gruppen werden nach Richtung, Sicherheit und Änderungsstatus zusammengeführt. Interne Kanten erscheinen bei der Vertiefung. Filter und Fokus schränken den Ausschnitt ausdrücklich ein. Große Einzeldateien unterstützen zusätzlich zur Zeilengruppierung eine Heuristik nach Funktionsnamen.
 
 ## Neue Sprache hinzufügen
 
 1. Ordne die Dateierweiterung in `src/analysis/model.ts` einer Sprache zu. Prüfe bei Bedarf die Dateiauswahl in `src/storage/import.ts`.
 2. Implementiere `ParserPlugin` aus `src/analysis/parsers.ts` und registriere die Sprache in `parsers`. Der Besucher erhält einen `Collector`, den Quelltext und die Sprachkennung. Lade große Abhängigkeiten dynamisch.
 3. Melde Deklarationen mit `add` und Referenzen mit `ref`. Direkte Ziele dürfen nur auf existierende IDs zeigen. Erfasse Importbindungen mit lokalem und exportiertem Namen. Ordne Fehler einer konkreten Quellzeile zu.
-4. Ergänze notwendige Regeln für Modulpfade in `src/analysis/link.ts`. Bewahre Mehrdeutigkeit statt einen zufälligen Kandidaten auszuwählen.
+4. Ergänze notwendige Regeln für Modulpfade in `src/analysis/resolution.ts` und `src/analysis/link.ts`. Bewahre Mehrdeutigkeit statt einen zufälligen Kandidaten auszuwählen.
 5. Ergänze positive, mehrdeutige und fehlerhafte Testfälle. Erhöhe die Parser-Cache-Version in `src/storage/db.ts`, wenn sich das serialisierte Modell oder die Analyse ändert.
 6. Erzeuge den Build erneut und prüfe, ob die zusätzlichen Assets im Service Worker landen und ohne Netzwerk funktionieren.
 
 ## Lokale Daten und externe Dienste
 
-Der Cache für die App enthält ausschließlich das gebaute Frontend. IndexedDB verwendet die Stores `workspaces` und `units`. Die Anwendung stellt keine Dateien über ein Analyse-Backend bereit. Der optionale Git-Helfer erzeugt nur lokale ZIPs. GitHub-Import und Modellanfragen sind getrennte Netzwerkpfade.
+Der Cache für die App enthält ausschließlich das gebaute Frontend. Die zweite Version der IndexedDB-Datenbank behält `workspaces` und leert beim Upgrade alte Parserbefunde in `units`. `search` speichert Suchindizes, `recency` verwaltet Nutzungszeit und geschätzte Belegung. Gespeicherte Graphen der Version 1.0 enthalten noch alte IDs. Für einen Vergleich mit den neuen Regeln empfiehlt sich ein erneuter Import beider Stände. Die Anwendung stellt keine Dateien über ein Analyse-Backend bereit. Der optionale Git-Helfer erzeugt nur lokale ZIPs. GitHub-Import und Modellanfragen sind getrennte Netzwerkpfade.
 
 Das KI-Formular bildet die Zustimmung aus Ziel, Modell und Prompt. Änderungen daran machen die Zustimmung ungültig. Vor einer Anfrage wird die Freigabe zurückgesetzt. Weiterleitungen sind gesperrt. Externe Adressen benötigen HTTPS, für Loopback ist HTTP möglich. Modelltexte werden als Text gerendert. Der Quelltext eines Projekts und Modellantworten können irreführende Inhalte enthalten. Beide werden von Code Atlas nicht als ausführbare Befehle verarbeitet.
-

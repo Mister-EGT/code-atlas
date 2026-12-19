@@ -13,89 +13,11 @@ import {
   type Source,
   type Binding,
 } from './model'
+import { apiIndex } from './endpoints'
 import { quality } from './quality'
 
-export function normalize(s: string) {
-  const parts: string[] = []
-  for (const k of s.split('/')) {
-    if (!k || k === '.') continue
-    if (k === '..') {
-      if (!parts.length) return '\0'
-      parts.pop()
-    } else parts.push(k)
-  }
-  return parts.join('/')
-}
-const suffix = [
-  '',
-  '.ts',
-  '.tsx',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.mts',
-  '.cjs',
-  '.cts',
-  '.json',
-  '.css',
-  '.py',
-  '.h',
-  '.cpp',
-  '.java',
-  '.rs',
-  '/index.ts',
-  '/index.tsx',
-  '/index.js',
-  '/index.jsx',
-  '/__init__.py',
-]
-function resolvePaths(units: Unit[]) {
-  const paths = new Map(units.map((u) => [u.path, u]))
-  const work = new Map(units.filter((u) => u.workspace).map((u) => [u.workspace!, u]))
-  const configs = units.filter((u) => u.aliases?.length).sort((a, b) => b.path.length - a.path.length)
-  function find(file: string) {
-    const path = normalize(file)
-    for (const ext of suffix) if (paths.has(path + ext)) return path + ext
-    if (path.endsWith('.js'))
-      for (const ext of ['.ts', '.tsx'])
-        if (paths.has(path.slice(0, -3) + ext)) return path.slice(0, -3) + ext
-  }
-  function resolve(from: string, b: Binding) {
-    const src = b.source.replace(/[?#].*$/, '')
-    const l = lang(from),
-      folder = dir(from)
-    if (l === 'Python') {
-      const up = src.match(/^\.+/)?.[0].length ?? 0
-      const rel = (up ? folder + '/' + '../'.repeat(up - 1) : '') + src.slice(up).replaceAll('.', '/')
-      if (b.remote && b.remote !== '*') {
-        const sub = find(rel + '/' + b.remote)
-        if (sub) return sub
-      }
-      return find(rel) ?? (!up ? find('src/' + rel) : undefined)
-    }
-    if (src.startsWith('/')) return find(src)
-    if (src.startsWith('.') || ['HTML', 'CSS', 'C', 'C++'].includes(l)) return find(folder + '/' + src)
-    for (const conf of configs) {
-      const root = dir(conf.path)
-      if (root && !from.startsWith(root + '/')) continue
-      for (const [key, value] of conf.aliases!) {
-        const [prefix, suffix] = key.split('*')
-        if (key === src || (key.includes('*') && src.startsWith(prefix) && src.endsWith(suffix))) {
-          const dest = find(
-            root + '/' + value.replace('*', src.slice(prefix.length, src.length - suffix.length)),
-          )
-          if (dest) return dest
-        }
-      }
-    }
-    const pkg = work.get(src)
-    if (pkg) return find(dir(pkg.path) + '/' + (pkg.entry || 'src/index')) || pkg.path
-    if (l === 'Java')
-      return find(src.replaceAll('.', '/')) ?? find('src/main/java/' + src.replaceAll('.', '/'))
-    if (/^[@~]\//.test(src)) return find('src/' + src.slice(2)) ?? find(src.slice(2))
-  }
-  return { paths, resolve }
-}
+import { normalize, resolvePaths } from './resolution'
+export { normalize } from './resolution'
 function describe(units: Unit[], deps: Set<string>): Info {
   const files = units.map((u) => u.path)
   const match = (r: RegExp) => files.some((p) => r.test(base(p)))
@@ -107,6 +29,13 @@ function describe(units: Unit[], deps: Set<string>): Info {
     svelte: 'Svelte',
     express: 'Express',
     fastapi: 'FastAPI',
+    sqlalchemy: 'SQLAlchemy',
+    zustand: 'Zustand',
+    '@tanstack/react-query': 'TanStack Query',
+    '@supabase/supabase-js': 'Supabase',
+    pg: 'PostgreSQL',
+    mysql2: 'MySQL',
+    sqlite3: 'SQLite',
     django: 'Django',
     flask: 'Flask',
     '@angular/core': 'Angular',
@@ -116,7 +45,12 @@ function describe(units: Unit[], deps: Set<string>): Info {
     pytest: 'pytest',
   }
   const frameworks = Object.keys(known)
-    .filter((k) => deps.has(k))
+    .filter(
+      (k) =>
+        deps.has(k) ||
+        (k === 'next' && files.some((f) => /(^|\/)next\.config\./.test(f))) ||
+        (['vue', 'svelte'].includes(k) && files.some((f) => f.endsWith('.' + k))),
+    )
     .map((k) => known[k])
   const tools = Object.entries({
     Vite: /^vite\.config/,
@@ -171,8 +105,13 @@ function describe(units: Unit[], deps: Set<string>): Info {
     languages: [...new Set(files.map(lang))],
   }
 }
-export function link(units: Unit[], sources: Source[]): Graph {
-  const { paths, resolve } = resolvePaths(units)
+export function link(
+  units: Unit[],
+  sources: Source[],
+  projectId = 'local',
+  cached = new Map<string, Edge[]>(),
+): Graph {
+  const { paths, resolve, locate } = resolvePaths(units)
   const sourceMap = new Map(sources.map((f) => [f.path, f.code]))
   const edges: Edge[] = [],
     items = units.flatMap((u) => u.items)
@@ -225,13 +164,24 @@ export function link(units: Unit[], sources: Source[]): Graph {
     line: number,
     confidence: Confidence = 'exact',
     label?: string,
+    ref?: Ref,
   ) {
-    const k = [from, to, type, path, line, label].join('\0')
+    const k = [from, to, type, path, line, ref?.col, label].join('\0')
     if (!nodes.has(from) || !nodes.has(to) || dedup.has(k)) return
     dedup.add(k)
-    edges.push({ from, to, type, line, path, confidence, label })
+    const evidence =
+      ref?.evidence ??
+      (confidence === 'likely'
+        ? 'heuristic'
+        : ref?.direct
+          ? 'lexical'
+          : ['imports', 'exports'].includes(type)
+            ? 'resolver'
+            : 'syntax')
+    edges.push({ from, to, type, line, path, confidence, label, col: ref?.col, end: ref?.end, evidence })
+    if (type === 'handles' && nodes.get(from)?.endpoint && confidence !== 'open')
+      nodes.get(from)!.endpoint!.handler = to
   }
-  const hasAliases = units.some((a) => a.aliases?.length)
   const bindings = new Map<string, Map<string, { b: Binding; target: string }>>()
   for (const u of units) {
     const locals = new Map<string, { b: Binding; target: string }>()
@@ -244,9 +194,8 @@ export function link(units: Unit[], sources: Source[]): Graph {
       add(u.path, virtual('package', dep, u.path, line), 'declares', u.path, line)
     }
     for (const b of u.imports) {
-      const path = resolve(u.path, b)
-      const external =
-        !path && !/^(?:\.|\/|@\/|~\/)/.test(b.source) && !['HTML', 'CSS'].includes(lang(u.path))
+      const { path, local, guess } = locate(u.path, b)
+      const external = !path && !local
       const name = external
         ? b.source
             .split('/')
@@ -255,7 +204,6 @@ export function link(units: Unit[], sources: Source[]): Graph {
         : b.source
       if (external) deps.add(name)
       const target = path || virtual(external ? 'package' : 'unknown', name, u.path, b.line)
-      const guess = /^[@~]\//.test(b.source) && !hasAliases
       add(
         u.path,
         target,
@@ -265,7 +213,7 @@ export function link(units: Unit[], sources: Source[]): Graph {
         path ? (guess ? 'likely' : 'exact') : external ? 'exact' : 'open',
         b.source,
       )
-      if (b.local) locals.set(b.local, { b, target })
+      if (b.local) locals.set((b.script ?? '') + '\0' + b.local, { b, target })
     }
     for (const [name, id] of Object.entries(u.exports))
       add(u.path, id, 'exports', u.path, nodes.get(id)?.line ?? 1, 'exact', name)
@@ -276,7 +224,7 @@ export function link(units: Unit[], sources: Source[]): Graph {
     const unit = paths.get(target)!
     const id = Object.hasOwn(unit.exports, name) ? unit.exports[name] : null
     if (id && nodes.has(id)) return id
-    const direct = bindings.get(target)?.get(name)
+    const direct = bindings.get(target)?.get('\0' + name)
     if (direct?.b.reexport) return remote(direct.target, direct.b.remote!, seen)
     const stars = unit.imports
       .filter((b) => b.reexport && b.remote === '*')
@@ -297,10 +245,17 @@ export function link(units: Unit[], sources: Source[]): Graph {
         const matches = symbols.get(owner.id + '\0' + parts.slice(1).join('.'))
         if (matches?.length === 1) return { id: matches[0].id, conf: 'likely' as const }
       }
-      const found = symbols.get(owner.id + '\0' + r.target)
+      const found = symbols.get(owner.id + '\0' + r.target)?.filter((n) => !n.script && !r.script)
+      if (
+        found?.length === 1 &&
+        owner.kind === 'file' &&
+        ['JavaScript', 'TypeScript', 'JSX', 'TSX', 'Vue', 'Svelte'].includes(lang(u.path)) &&
+        locals.has((r.script ?? '') + '\0' + parts[0])
+      )
+        break
       if (found?.length === 1) {
         // Babel already bound lexical identifiers. An out-of-block match is not a valid fallback.
-        if (['JavaScript', 'TypeScript', 'JSX', 'TSX'].includes(lang(u.path))) return
+        if (['JavaScript', 'TypeScript', 'JSX', 'TSX', 'Vue', 'Svelte'].includes(lang(u.path))) return
         return {
           id: found[0].id,
           conf: lang(u.path) === 'HTML' ? ('likely' as const) : ('exact' as const),
@@ -309,30 +264,27 @@ export function link(units: Unit[], sources: Source[]): Graph {
       if (found?.length) return
       owner = owner.parent ? nodes.get(owner.parent) : undefined
     }
-    const entry = locals.get(parts[0])
+    const entry = locals.get((r.script ?? '') + '\0' + parts[0])
     if (entry) {
       const { target, b } = entry
       if (b.remote === '*' && parts.length === 1) return { id: target, conf: 'likely' as const }
       const name = b.remote === '*' ? parts.slice(1).join('.') : b.remote!
       if (b.remote !== '*' && parts.length > 1) return
       const id = remote(target, name)
-      if (id) return { id, conf: /^[@~]\//.test(b.source) ? ('likely' as const) : ('exact' as const) }
+      if (id) return { id, conf: locate(u.path, b).guess ? ('likely' as const) : ('exact' as const) }
       if (lang(u.path) === 'Python' && target.endsWith('/' + b.remote + '.py') && parts.length === 1)
         return { id: target, conf: 'likely' as const }
     }
   }
-  // Define handlers before joining literal requests, independent of file order.
-  for (const u of units)
-    for (const r of u.refs)
-      if (r.type === 'handles' && nodes.get(r.from)?.kind !== 'api') {
-        const api = virtual('api', r.target, u.path, r.line, r.label)
-        add(api, r.from, 'handles', u.path, r.line, 'exact', r.label)
-      }
-  const endpoints = lookup(
-    items.filter((n) => n.kind === 'api'),
-    (n) => n.name,
-  )
-  for (const u of units)
+  const api = apiIndex(units, items, nodes)
+  for (const { item, r } of api.definitions)
+    add(item.id, r.from, 'handles', item.path, r.line, 'exact', r.label)
+  for (const u of units) {
+    const saved = cached.get(u.path)
+    if (saved) {
+      for (const e of saved) edges.push(e)
+      continue
+    }
     for (const r of u.refs) {
       const { target: t, type, from, line, label } = r
       const put = (to: string, conf: Confidence = 'exact') => {
@@ -340,7 +292,18 @@ export function link(units: Unit[], sources: Source[]): Graph {
         if (type === 'calls' && conf === 'exact' && fn && ['parameter', 'variable'].includes(fn.kind))
           conf = 'likely'
         const certainty = conf === 'open' ? 'open' : (r.confidence ?? conf)
-        add(from, to, type, u.path, line, certainty, label)
+        add(from, to, type, u.path, line, certainty, label, r)
+        if (r.output)
+          add(
+            r.output,
+            to,
+            'data',
+            u.path,
+            line,
+            certainty === 'open' ? 'open' : 'likely',
+            'Ergebnis · ' + (type === 'requests' ? 'API' : 'Datenbank'),
+            r,
+          )
         if (certainty === 'open' || !r.args?.length || !fn?.params) return
         const params = parameters.get(to) ?? []
         for (const arg of r.args) {
@@ -362,21 +325,18 @@ export function link(units: Unit[], sources: Source[]): Graph {
           )
         }
       }
+      if (r.blocked) {
+        put(virtual('unknown', t, u.path, line), 'open')
+        continue
+      }
       if (r.direct) {
         put(t)
         continue
       }
       if (type === 'handles' && nodes.get(from)?.kind !== 'api') continue
       if (type === 'requests') {
-        const found = endpoints
-          .get(t.split('?')[0])
-          ?.filter((n) => !label || !n.meta || n.meta === label || n.meta === 'ROUTE')
-        if (found?.length === 1 && r.confidence !== 'open') put(found[0].id, 'likely')
-        else
-          put(
-            virtual('api', t, u.path, line, label),
-            r.confidence === 'open' || found?.length ? 'open' : 'exact',
-          )
+        const result = api.request(u, r)
+        put(result.id, result.certainty)
         continue
       }
       if (type === 'query' || type === 'foreign') {
@@ -386,7 +346,8 @@ export function link(units: Unit[], sources: Source[]): Graph {
         continue
       }
       if (type === 'styles') {
-        const matches = t.startsWith('--') ? byKind.get('property\0' + t) : styleTokens.get(t)
+        const matches =
+          t.startsWith('--') || t.startsWith('$') ? byKind.get('property\0' + t) : styleTokens.get(t)
         if (matches?.length) {
           for (const m of matches)
             put(m.id, m.path === u.path && m.name === t && matches.length === 1 ? 'exact' : 'likely')
@@ -395,11 +356,22 @@ export function link(units: Unit[], sources: Source[]): Graph {
       }
       const result = lookupRef(u, r)
       if (result) {
+        r.evidence = result.conf === 'exact' ? 'resolver' : 'heuristic'
         if (result.id !== from || type === 'calls') put(result.id, result.conf)
       } else if (type !== 'reads' && type !== 'data') put(virtual('unknown', t, u.path, line), 'open')
     }
+  }
   const info = describe(units, deps)
-  const g = { items, edges, info, findings: units.flatMap((u) => u.findings) }
+  for (const n of items) n.identity = projectId + '|' + n.id
+  const g = {
+    items,
+    edges,
+    info,
+    reused: cached.size,
+    projectId,
+    scopes: units.flatMap((u) => u.scopes ?? []),
+    findings: units.flatMap((u) => u.findings),
+  }
   quality(g, units, sources)
   return g
 }

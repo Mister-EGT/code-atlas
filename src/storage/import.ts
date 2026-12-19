@@ -12,7 +12,12 @@ export interface Request {
   rules: string
   gitignore: boolean
 }
+export type Omission = { path: string; reason: string }
 export interface Imported {
+  profile?: 'standard' | 'semantic'
+  rules?: import('../analysis/explorer').Rule[]
+  omissions?: Omission[]
+  options?: Omit<Request, 'files'>
   name: string
   sources: Source[]
   skipped: number
@@ -40,18 +45,28 @@ export async function collect(
   opt: Request,
   progress: Progress,
   name: string,
+  prepare?: (paths: string[]) => void,
 ): Promise<Imported> {
   const custom = ignore().add(opt.rules)
   let used = 0
   const rules = new Map<string, ReturnType<typeof ignore>>()
   const sources: Source[] = []
   const seen = new Set<string>()
-  const candidates = entries.filter((e) => valid(e.path) && supported(e.path) && !custom.ignores(e.path))
-  if (opt.gitignore)
-    for (const e of candidates.filter((e) => base(e.path) === '.gitignore' && e.size < 1024 * 1024))
-      rules.set(dir(e.path), ignore().add(await e.read()))
-  const allowed = candidates.filter(({ path }) => {
-    if (base(path) === '.gitignore') return false
+  const omissions: Omission[] = []
+  const skip = (entry: Entry, reason: string) => {
+    omissions.push({ path: entry.path, reason })
+    return false
+  }
+  const candidates = entries.filter((e) =>
+    !valid(e.path) || e.path.startsWith('__MACOSX/') || base(e.path).startsWith('._')
+      ? skip(e, 'Ungültiger oder geschützter Pfad')
+      : !supported(e.path)
+        ? skip(e, 'Kein unterstütztes Textformat')
+        : custom.ignores(e.path)
+          ? skip(e, 'Ausschlussregel')
+          : true,
+  )
+  function ignored(path: string) {
     let folder = dir(path)
     const parents = [folder]
     while (folder) {
@@ -64,24 +79,42 @@ export async function collect(
       if (result?.ignored) excluded = true
       if (result?.unignored) excluded = false
     }
-    return !excluded
-  })
-  for (const e of allowed) {
-    if (e.size > perFile)
-      throw Error(e.path + ' ist größer als 16 MiB. Bitte per Ausschlussregel ausnehmen.')
-    if ((used += e.size) > max || seen.size >= 15000)
-      throw Error('Das Projekt überschreitet 96 MiB oder 15.000 Dateien. Bitte Ausschlüsse ergänzen.')
-    if (seen.has(e.path))
-      throw Error('Doppelter Pfad ' + e.path + '. Bitte einen Ordner oder ein ZIP verwenden.')
-    seen.add(e.path)
+    return excluded
   }
+  if (opt.gitignore)
+    for (const e of candidates
+      .filter((e) => base(e.path) === '.gitignore')
+      .sort((a, b) => a.path.length - b.path.length)) {
+      if (e.size >= 1024 * 1024 || ignored(e.path)) continue
+      try {
+        rules.set(dir(e.path), ignore().add(await e.read()))
+      } catch {
+        skip(e, 'Regeldatei nicht lesbar')
+      }
+    }
+  const allowed = candidates.filter((e) => {
+    if (base(e.path) === '.gitignore') return skip(e, 'Regeldatei')
+    if (ignored(e.path)) return skip(e, '.gitignore')
+    if (e.size > perFile) return skip(e, 'Einzeldatei über 16 MiB')
+    if (seen.has(e.path)) return skip(e, 'Doppelter Pfad')
+    if (used + e.size > max || seen.size >= 15000) return skip(e, 'Importbudget ausgeschöpft')
+    used += e.size
+    seen.add(e.path)
+    return true
+  })
+  prepare?.(allowed.map((e) => e.path))
   let index = 0,
     done = 0
   const run = async () => {
     while (index < allowed.length) {
       const entry = allowed[index++]
-      const code = await entry.read()
-      if (!code.includes('\0')) sources.push({ path: entry.path, code: code.replace(/\r\n?/g, '\n') })
+      try {
+        const code = await entry.read()
+        if (!code.includes('\0')) sources.push({ path: entry.path, code: code.replace(/\r\n?/g, '\n') })
+        else skip(entry, 'Binärdaten')
+      } catch (err) {
+        skip(entry, 'Lesefehler · ' + String(err).slice(0, 160))
+      }
       progress(++done, allowed.length, entry.path)
     }
   }
@@ -92,6 +125,14 @@ export async function collect(
     name,
     sources: sources.sort((a, b) => a.path.localeCompare(b.path)),
     skipped: entries.length - sources.length,
+    omissions,
+    options: {
+      mode: opt.mode,
+      rules: opt.rules,
+      gitignore: opt.gitignore,
+      ref: opt.ref,
+      repo: opt.repo,
+    },
   }
 }
 export async function local(opt: Request, progress: Progress) {
@@ -102,13 +143,31 @@ export async function local(opt: Request, progress: Progress) {
   let ref: string | undefined
   if (files.length === 1 && /\.zip$/i.test(files[0].name)) {
     if (files[0].size > 256 * 1024 * 1024) throw Error('ZIP größer als 256 MiB.')
-    let bytes = 0
-    const archive = unzipSync(new Uint8Array(await files[0].arrayBuffer()), {
+    const data = new Uint8Array(await files[0].arrayBuffer())
+    const inventory = new Map<string, number>(),
+      bad = new Set<string>()
+    let budget = 0,
+      ruleSize = 0,
+      n = 0
+    // First pass only reads the central directory and small control files.
+    const archive = unzipSync(data, {
       filter(e) {
-        if (!valid(e.name) || !supported(e.name)) return false
-        if (e.originalSize > perFile || (bytes += e.originalSize) > max * 2)
-          throw Error('Archivinhalt zu groß. Bitte in kleinere Pakete aufteilen.')
-        return true
+        if (++n > 60000 || (budget += e.originalSize) > 4 * 1024 ** 3)
+          throw Error('ZIP-Schutzgrenze überschritten (60.000 Einträge oder 4 GiB).')
+        if (e.name.endsWith('/')) return false
+        if (
+          inventory.has(e.name) ||
+          ![0, 8].includes(e.compression) ||
+          (e.compression === 0 && e.size !== e.originalSize)
+        )
+          bad.add(e.name)
+        inventory.set(e.name, e.originalSize)
+        if (!valid(e.name) || bad.has(e.name)) return false
+        const control =
+          (base(e.name) === '.gitignore' && opt.gitignore) || e.name === '.code-atlas-ref.json'
+        if (control && e.originalSize < 1024 ** 2 && (ruleSize += e.originalSize) < 4 * 1024 ** 2)
+          return true
+        return false
       },
     })
     const metadata = archive['.code-atlas-ref.json']
@@ -124,12 +183,15 @@ export async function local(opt: Request, progress: Progress) {
           name = item.repo.slice(0, 200)
           ref = item.ref.slice(0, 100) + ' · ' + item.sha.slice(0, 8)
           delete archive['.code-atlas-ref.json']
+          inventory.delete('.code-atlas-ref.json')
         }
       } catch {
         /* A regular project file, not a Git snapshot. */
       }
     }
-    const paths = Object.keys(archive)
+    const paths = [...inventory.keys()].filter(
+      (p) => valid(p) && supported(p) && !p.startsWith('__MACOSX/') && !base(p).startsWith('._'),
+    )
     const root = paths[0]?.split('/')[0] + '/'
     // Keep explicit source roots stable across comparisons, even if they are the only folder.
     const sourceRoot =
@@ -138,11 +200,42 @@ export async function local(opt: Request, progress: Progress) {
       )
     const strip = !ref && !sourceRoot && paths.every((p) => p.startsWith(root))
     if (!ref) name = name.slice(0, -4)
-    entries = paths.map((p) => ({
-      path: strip ? p.slice(root.length) : p,
-      size: archive[p].length,
-      read: async () => new TextDecoder().decode(archive[p]),
-    }))
+    const selected = new Map<string, string>()
+    entries = [...inventory].map(([p, size]) => {
+      const path = strip && p.startsWith(root) ? p.slice(root.length) : p
+      if (!bad.has(p) && valid(p)) selected.set(path, p)
+      return {
+        path,
+        size,
+        read: async () => {
+          if (bad.has(p) || !archive[p] || archive[p].length !== size)
+            throw Error('ZIP-Eintrag fehlt, ist doppelt oder beschädigt')
+          const code = new TextDecoder('utf-8', { fatal: true }).decode(archive[p])
+          delete archive[p]
+          return code
+        },
+      }
+    })
+    const prepare = (allowed: string[]) => {
+      const needed = new Set(allowed.map((p) => selected.get(p)))
+      const extract = (keys: Set<string | undefined>) =>
+        unzipSync(data, { filter: (e) => keys.has(e.name) && !bad.has(e.name) })
+      let retries = 0
+      function recover(names: (string | undefined)[]) {
+        if (!names.length) return
+        try {
+          Object.assign(archive, extract(new Set(names)))
+        } catch {
+          if (names.length === 1) return
+          if (++retries > 64) throw Error('Zu viele beschädigte ZIP-Blöcke. Bitte Archiv neu erzeugen.')
+          const half = Math.floor(names.length / 2)
+          recover(names.slice(0, half))
+          recover(names.slice(half))
+        }
+      }
+      recover([...needed])
+    }
+    return { ...(await collect(entries, opt, progress, name, prepare)), ref }
   } else {
     entries = files.map((f) => ({
       path: f.webkitRelativePath ? f.webkitRelativePath.split('/').slice(1).join('/') : f.name,

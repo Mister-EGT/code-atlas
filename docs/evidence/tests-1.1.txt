@@ -1,0 +1,133 @@
+=== details ===
+
+> code-atlas@1.1.0 test
+> vitest run --reporter=verbose
+
+
+ RUN  v4.1.11 <projekt>
+
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > bewahrt Positionen und Handler in einer HTML-Einzeldatei mit 12.000 Zeilen 159ms
+ ✓ tests/regression.test.ts > exact alias, resolved call and position 29ms
+ ✓ tests/regression.test.ts > nested config extends, fallback wildcard and baseUrl 3ms
+ ✓ tests/regression.test.ts > unresolved configured alias stays open 1ms
+ ✓ tests/regression.test.ts > workspace exports, private package imports and static Vite mappings 5ms
+ ✓ tests/regression.test.ts > ignore generated 17 MiB before zip limits 485ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > vermeidet Aufrufe in Strings und Kommentaren und führt nichts aus 4ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > beachtet Verschattung, lokale Bindungen und offene Methoden 10ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > liest React-Props, Events, Typimporte und umbenannte Re-Exports 28ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > findet Next-Routen, TS-Aliase und dynamische Requests 6ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > verfolgt Python-Aliase, Vererbung und SQL 103ms
+ ✓ tests/regression.test.ts > separate applications with identical routes 4ms
+ ✓ tests/regression.test.ts > module scripts cannot see each other’s lexical bindings 7ms
+ ✓ tests/regression.test.ts > var is function scoped, let is block scoped 2ms
+ ✓ tests/regression.test.ts > const alias and inherited instance methods 4ms
+ ✓ tests/regression.test.ts > stable method identities after class insertion 3ms
+ ✓ tests/regression.test.ts > large diagrams retain every item or group membership 83ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > lädt den WASM-Parser für Main.java 10ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > lädt den WASM-Parser für f.c 20ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > lädt den WASM-Parser für f.cpp 76ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > lädt den WASM-Parser für f.go 7ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > lädt den WASM-Parser für f.rs 6ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > lädt den WASM-Parser für f.sh 15ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > liest Konfiguration a.json 1ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > liest Konfiguration a.yml 48ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > liest Konfiguration a.toml 8ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > erkennt Zyklen, Komplexität und indirekten Impact 5ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > unterscheidet Verwechslungen mit gleichnamigen Funktionen in anderen Dateien 1ms
+ ✓ tests/analysis.test.ts > Syntax und Auflösung > meldet Fehler dateibezogen 1ms
+ ✓ tests/analysis.test.ts > Modell und Ansichten > führt ein Argument und einen JSX-Prop mit begründeter Unsicherheit zu den Parametern 2ms
+ ✓ tests/analysis.test.ts > Modell und Ansichten > erhält bei Tree-sitter-Edits Unicode, Spannen und den neuen Funktionsnamen 3ms
+ ✓ tests/analysis.test.ts > Modell und Ansichten > findet neue Ordner und entfernte Dateien im visuellen Vergleich 4ms
+ ✓ tests/intelligence.test.ts > scopes, closure, hoisted call, shadowed name and lexical columns 18ms
+ ✓ tests/intelligence.test.ts > module script imports are scoped independently 7ms
+ ✓ tests/intelligence.test.ts > same named APIs with route groups, host and route parameter stay distinct 7ms
+ ✓ tests/intelligence.test.ts > avoids collapsing routers with same literal path 2ms
+ ✓ tests/intelligence.test.ts > compiler adds a typed cross-module method binding without running code 42ms
+ ✓ tests/intelligence.test.ts > AST control flow preserves loop, switch fallthrough, catch, finally and return 8ms
+ ✓ tests/intelligence.test.ts > shortest path, alternatives, direction, confidence, exclusions and evidence 4ms
+ ✓ tests/intelligence.test.ts > rule evidence, handoff and JSON validation 2ms
+ ✓ tests/intelligence.test.ts > clusters, dense edge bundles, drilldown and preserved endpoints 99ms
+ ✓ tests/analysis.test.ts > Modell und Ansichten > fasst große Einzeldateien in belegte Zeilenbereiche zusammen 154ms
+ ✓ tests/intelligence.test.ts > ignores formatting, detects changed signatures and moved files 5ms
+ ✓ tests/intelligence.test.ts > incremental persistent search and full pagination inventory 16ms
+ ✓ tests/intelligence.test.ts > cache LRU excludes workspaces and keeps recently touched units 8ms
+ ✓ tests/intelligence.test.ts > backup validates paths and restores rules without trusting a graph 3ms
+ ✓ tests/intelligence.test.ts > Vue and Svelte scripts, handlers, SCSS and text coverage 371ms
+ ✓ tests/intelligence.test.ts > conservatively invalidates reverse dependencies and produces identical edges 33ms
+ ✓ tests/intelligence.test.ts > destructured function references, object methods and async data provenance 3ms
+ ✓ tests/intelligence.test.ts > distinguishes a React state setter, prop and variable mutation 5ms
+ ✓ tests/intelligence.test.ts > uses path conditions for CommonJS package exports 4ms
+ ✓ tests/intelligence.test.ts > omits unsupported/oversize and binary entries with traceable reasons 3ms
+ ✓ tests/intelligence.test.ts > reports package version changes even when names stay the same 2ms
+ ✓ tests/intelligence.test.ts > prevents a static invocation from resolving to an instance method 2ms
+ ✓ tests/intelligence.test.ts > supports explicit comparison by symbol type with removed and added nodes 2ms
+ ✓ tests/intelligence.test.ts > Flask method lists remain distinct and static SQLAlchemy model names are visible 38ms
+ ✓ tests/intelligence.test.ts > includes the underlying module import for an explicit React.lazy expression 3ms
+ ✓ tests/analysis.test.ts > Modell und Ansichten > löst den Checkout bis zum Datenbankzugriff auf 30ms
+ ✓ tests/analysis.test.ts > Modell und Ansichten > liest Commit-Metadaten lokaler Git-ZIP-Dateien 9ms
+ ✓ tests/analysis.test.ts > Modell und Ansichten > erkennt Verschiebung, geänderte Struktur, Endpunkt und neuen Zyklus 4ms
+ ✓ tests/analysis.test.ts > Modell und Ansichten > rendert alle Ansichten mit existierenden Enden 449ms
+ ✓ tests/analysis.test.ts > Modell und Ansichten > erzeugt maschinenlesbare Exporte mit Quellinformationen 33ms
+ ✓ tests/analysis.test.ts > Modell und Ansichten > liest verschachtelte Ausschlüsse, Negation, ZIP und ignoriert Pfad-Sprünge 5ms
+ ✓ tests/analysis.test.ts > Modell und Ansichten > findet Quelltext in Kommentaren mit RegExp und Filter 2ms
+ ✓ tests/analysis.test.ts > Modell und Ansichten > speichert Arbeitsbereich und invalidiert Dateischlüssel 15ms
+
+ Test Files  3 passed (3)
+      Tests  65 passed (65)
+   Start at  17:13:21
+   Duration  2.28s (transform 1.34s, setup 0ms, import 2.32s, tests 2.54s, environment 0ms)
+
+
+=== browser ===
+PASS  production boot + service worker
+PASS  all 10 views
+PASS  impact, context menu, Monaco L30, search, commands
+PASS  layout, module drilldown, filters, full screen, theme
+PASS  8 exports incl. PDF, PNG and XML validation
+PASS  AI disabled before consent, single use, no source field
+PASS  ZIP, exclusions, IndexedDB, offline reload, compare, Python WASM, search, Monaco, PDF
+PASS  replace single Python file offline + incremental syntax tree
+PASS  GitHub public tree and raw import with controlled API responses
+PASS  touch viewport 1024 × 768
+PASS  touch viewport 820 × 1180
+PASS  touch viewport 390 × 844
+PASS  touch viewport 320 × 660
+
+=== webkit ===
+WebKit 26.5
+PASS  touch viewport 1024 × 768
+PASS  touch viewport 820 × 1180
+PASS  touch viewport 390 × 844
+PASS  touch viewport 320 × 660
+
+=== self_check ===
+self {"name":"src","analysis":1224,"render":272,"cached":0,"incremental":0,"reused":0,"files":50,"items":8492,"edges":22303}
+PASS  complete source directory, main.tsx → App.tsx and <Inspector/>
+
+=== gestures ===
+chromium 141.0.7390.0
+PASS  multi-drag, saved layout and workspace tabs
+PASS  tablet pinch zoom and level transition
+webkit 26.5
+PASS  multi-drag, saved layout and workspace tabs
+
+=== upgrade ===
+chromium 141.0.7390.0
+PASS  independent tab cameras, layout, split Monaco, pin
+PASS  path evidence, query builder, CFG, rules, agent handoff
+PASS  timeline, omissions, compiler profile, file updates, Monaco diff, three report formats
+PASS  1100 results, offline clusters, drilldown and navigation
+PASS  offline Vue, Svelte, SCSS chromium
+webkit 26.5
+PASS  independent tab cameras, layout, split Monaco, pin
+PASS  path evidence, query builder, CFG, rules, agent handoff
+PASS  timeline, omissions, compiler profile, file updates, Monaco diff, three report formats
+PASS  1100 results, offline clusters, drilldown and navigation
+PASS  offline Vue, Svelte, SCSS webkit
+
+=== git ===
+<test>/sample-v1-918915ca8e.zip 16 Bytes Text vor Importregeln
+<test>/sample-main-2e91d96770.zip 16 Bytes Text vor Importregeln
+<test>/sample-918915ca8e20b92cac71b0dd07c2d40257b137dd-918915ca8e.zip 16 Bytes Text vor Importregeln
+PASS  local Git tag, branch and commit. Uncommitted changes unchanged.
+
