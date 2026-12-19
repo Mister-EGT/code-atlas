@@ -1,0 +1,56 @@
+{
+  "name": "code-atlas",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && vite build && node scripts/notices.mjs && node scripts/offline.mjs",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "e2e": "python3 tests/browser.py",
+    "format": "prettier --write src tests/*.ts scripts/*.mjs",
+    "test:webkit": "python3 tests/webkit.py",
+    "test:self": "python3 tests/self_check.py",
+    "test:git": "python3 tests/git_snapshot_test.py",
+    "benchmark": "python3 tests/benchmark.py"
+  },
+  "dependencies": {
+    "@babel/parser": "7.29.7",
+    "@babel/types": "^7.29.7",
+    "@dagrejs/dagre": "1.1.5",
+    "@fontsource-variable/geist-mono": "5.3.0",
+    "@fontsource-variable/inter": "^5.2.5",
+    "d3-hierarchy": "3.1.2",
+    "fflate": "0.8.2",
+    "idb": "8.0.3",
+    "ignore": "7.0.5",
+    "jsonc-parser": "^3.3.1",
+    "lucide-react": "0.468.0",
+    "monaco-editor": "0.52.2",
+    "parse5": "7.3.0",
+    "pdf-lib": "^1.17.1",
+    "postcss": "8.5.26",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "smol-toml": "^1.4.0",
+    "tree-sitter-wasms": "0.1.13",
+    "web-tree-sitter": "0.25.10",
+    "yaml": "^2.8.0"
+  },
+  "devDependencies": {
+    "@types/d3-hierarchy": "^3",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "@vitejs/plugin-react": "5.2.0",
+    "fake-indexeddb": "^6.0.0",
+    "prettier": "^3.6.1",
+    "typescript": "5.9.3",
+    "vite": "8.2.2",
+    "vitest": "4.1.11"
+  },
+  "engines": {
+    "node": "^22.12.0 || >=24.0.0"
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "chromium": "141.0.7390.0",
+  "measurements": [
+    {
+      "name": "klein",
+      "analysis": 165,
+      "render": 27,
+      "cached": 0,
+      "incremental": 0,
+      "files": 20,
+      "items": 82,
+      "edges": 180,
+      "lines": 120,
+      "bytes": 3452,
+      "drawn": 20,
+      "rssMiB": 509,
+      "jsHeapMiB": 8.9
+    },
+    {
+      "name": "mittel",
+      "analysis": 574,
+      "render": 37,
+      "cached": 0,
+      "incremental": 0,
+      "files": 400,
+      "items": 1602,
+      "edges": 3600,
+      "lines": 2400,
+      "bytes": 71449,
+      "drawn": 20,
+      "rssMiB": 554,
+      "jsHeapMiB": 7.9
+    },
+    {
+      "name": "gross",
+      "analysis": 1914,
+      "render": 82,
+      "cached": 0,
+      "incremental": 0,
+      "files": 2000,
+      "items": 8002,
+      "edges": 18000,
+      "lines": 12000,
+      "bytes": 364447,
+      "drawn": 90,
+      "rssMiB": 640,
+      "jsHeapMiB": 15.9
+    },
+    {
+      "name": "geaendert",
+      "analysis": 694,
+      "render": 218,
+      "cached": 1999,
+      "incremental": 0,
+      "files": 2000,
+      "items": 8002,
+      "edges": 18000,
+      "lines": 12000,
+      "bytes": 364447,
+      "drawn": 90,
+      "rssMiB": 656,
+      "jsHeapMiB": 40.3
+    },
+    {
+      "name": "html",
+      "analysis": 364,
+      "render": 34,
+      "cached": 0,
+      "incremental": 0,
+      "files": 1,
+      "items": 4006,
+      "edges": 8004,
+      "lines": 14005,
+      "bytes": 268807,
+      "drawn": 18,
+      "rssMiB": 673,
+      "jsHeapMiB": 45.6
+    }
+  ]
+}

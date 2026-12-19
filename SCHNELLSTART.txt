@@ -1,0 +1,17 @@
+Code Atlas 1.0.0
+
+1. Das gesamte ZIP entpacken.
+2. Unter Windows mit installiertem Python 3.9 oder neuer Start-Windows.cmd öffnen.
+   Alternativ im entpackten Hauptordner python3 start.py ausführen.
+3. Im Browser http://127.0.0.1:4180/ öffnen.
+4. Über „Importieren“ das eigene Projekt wählen. Auf dem iPad am besten als ZIP.
+5. Mit Strg+S den Arbeitsbereich im Browser speichern.
+
+Der Produktionsbuild liegt in dist. Node.js ist nur für die Weiterentwicklung nötig.
+Der Dateiserver stellt die Anwendung lokal bereit. Die Analyse läuft im Browser.
+Zum Beenden des lokalen Servers im Terminal Strg+C drücken.
+
+README.md enthält die vollständige Anleitung einschließlich iPad und Git-Import.
+docs/ARCHITEKTUR.md beschreibt das Modell, die Sprachen und die Grenzen der Auflösung.
+docs/PRUEFBERICHT.md enthält alle Prüfungen und gemessenen Laufzeiten.
+

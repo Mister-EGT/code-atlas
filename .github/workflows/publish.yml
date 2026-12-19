@@ -1,0 +1,43 @@
+name: Publish verified distribution
+on:
+  push:
+    branches: [main]
+    paths: ['.github/releases/**', '.github/workflows/publish.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'Mister-EGT/code-atlas' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check package and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v1.0.0
+          BLOB: bf1a3720bd2d43be011b1e5f6988da1e79e9bed1
+          SHA256: a9622cd1434d68d1a986772cc47405e816e22beee533df4f2ac2947864bdfedc
+          TITLE: Code Atlas v1.0.0 · Interactive Software Architecture Explorer
+        run: |
+          set -euo pipefail
+          test "v$(jq -r .version package.json)" = "$TAG"
+          test "v$(jq -r .version package-lock.json)" = "$TAG"
+          asset="Code-Atlas-$TAG.zip"
+          gh api "repos/$GITHUB_REPOSITORY/git/blobs/$BLOB" -H 'Accept: application/vnd.github.raw+json' > "$asset"
+          echo "$SHA256  $asset" > "$asset.sha256"
+          sha256sum --check "$asset.sha256"
+          unzip -tq "$asset"
+          unzip -q "$asset" -d "$RUNNER_TEMP/package"
+          base="$RUNNER_TEMP/package/Code-Atlas-$TAG"
+          test -s "$base/dist/sw.js"
+          test -s "$base/dist/index.html"
+          for path in src public tests scripts docs package.json package-lock.json start.py Start-Windows.cmd; do
+            diff -qr --strip-trailing-cr "$path" "$base/$path"
+          done
+          gh release create "$TAG" "$asset" "$asset.sha256" --target "$GITHUB_SHA" --title "$TITLE" --notes-file ".github/releases/$TAG.md" --latest

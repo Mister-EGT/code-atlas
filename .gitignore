@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.log
+.env*
+test-results/
+__pycache__/
+
+.ruff_cache/
