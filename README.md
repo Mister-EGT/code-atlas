@@ -4,7 +4,6 @@
 
 [Komplettpaket herunterladen](https://github.com/Mister-EGT/code-atlas/releases/download/v1.1.0/Code-Atlas-v1.1.0.zip) · [Release ansehen](https://github.com/Mister-EGT/code-atlas/releases/tag/v1.1.0) · [Architektur](docs/ARCHITEKTUR.md) · [Entwicklung](#entwicklung-und-überprüfung) · [Mitwirken](CONTRIBUTING.md)
 
-
 Code Atlas liest ein Projekt im Browser und baut aus dem Quellcode eine interaktive Architekturkarte auf. Über einen Knoten gelangst du zum Symbol, seinen Verwendungen und der Fundstelle im schreibgeschützten Monaco Editor. Für Import, statische Analyse, Suche, Diagramme und Export ist kein KI-Dienst erforderlich.
 
 Der Einstieg in die neuen Analysen liegt in der Tabzeile unter **Werkzeuge**. Auf dem Tablet öffnest du das Menü über das Symbol mit den verbundenen Punkten rechts oben. Für einen ersten Test wähle **Relationship Explorer** und gib im Beispiel als Start `submitOrder` und als Ziel `sendOrder` ein. Die Zeile im Ergebnis führt zum Aufruf, **Auf Karte zeigen** öffnet den Pfad in einem eigenen Tab.
@@ -201,6 +200,8 @@ Der optionale Assistent unterstützt eine OpenAI-kompatible Basis-URL. Beispiele
 Prüfe „Übertragene Daten“ vor jeder Anfrage. Auch ohne den optionalen Quelltextblock können Pfade, Kantenbeschriftungen und Befunde sensible Details enthalten. Nur nach einmaliger ausdrücklicher Freigabe wird die Anfrage gesendet. Der optionale Ausschnitt ist auf 120 Zeilen und 8.000 Zeichen begrenzt. Zugangsschlüssel und Antworten werden von Code Atlas nicht dauerhaft abgelegt.
 
 ## Entwicklung und Überprüfung
+
+[![CI](https://github.com/Mister-EGT/code-atlas/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Mister-EGT/code-atlas/actions/workflows/ci.yml) [![Release checks](https://github.com/Mister-EGT/code-atlas/actions/workflows/releases.yml/badge.svg?branch=main)](https://github.com/Mister-EGT/code-atlas/actions/workflows/releases.yml)
 
 Empfohlen sind Node.js 24 sowie Python 3.11 oder neuer für die Browser- und Benchmarktests. Die Versionsauflösung ist in `package-lock.json` festgehalten.
 

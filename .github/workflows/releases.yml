@@ -1,0 +1,47 @@
+name: Release checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/releases.yml'
+      - '.github/releases/**'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [v1.0.0, v1.1.0]
+    env:
+      TAG: ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify published files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file="Code-Atlas-$TAG.zip"
+          gh release download "$TAG" --pattern "$file" --pattern "$file.sha256"
+          expected=$(grep -Ex '[0-9a-f]{64}' ".github/releases/$TAG.md")
+          echo "$expected  $file" | sha256sum --check
+          test "$(cat "$file.sha256")" = "$expected  $file"
+          unzip -q "$file"
+          test "v$(jq -r .version "Code-Atlas-$TAG/package.json")" = "$TAG"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Playwright
+        run: |
+          python -m pip install -r "Code-Atlas-$TAG/tests/requirements.txt"
+          python -m playwright install --only-shell chromium
+      - name: Test packaged UI in Chromium
+        run: python "Code-Atlas-$TAG/tests/browser.py"

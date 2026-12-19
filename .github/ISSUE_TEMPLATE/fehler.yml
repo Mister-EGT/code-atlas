@@ -1,0 +1,32 @@
+name: Fehler melden
+description: Ein Problem bei Import, Analyse, Karte oder Export reproduzieren
+body:
+  - type: markdown
+    attributes:
+      value: Bitte nur öffentlich teilbare, reduzierte Beispiele verwenden. Keine Zugangsdaten, privaten Pfade oder vertraulichen Projektdateien posten.
+  - type: input
+    id: version
+    attributes:
+      label: Version oder Commit
+      placeholder: v1.1.0
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Betriebssystem und Browser
+      placeholder: Windows 11, Firefox oder iPadOS, Safari
+  - type: textarea
+    id: steps
+    attributes:
+      label: So lässt sich das Problem auslösen
+      description: Importweg, Dateityp, Ansicht und Arbeitsschritte. Bei Analysefehlern hilft ein minimales Codebeispiel.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Erwartetes und beobachtetes Ergebnis
+      description: Bei einer falschen Beziehung bitte Quelle, Ziel und Zeilennummern nennen.
+    validations:
+      required: true
